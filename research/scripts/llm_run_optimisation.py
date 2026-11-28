@@ -15,7 +15,11 @@ from helpers.problems.simulation import get_simulator
 from helpers.sampling.sampling_lhs import lhs_sampling
 from helpers.sampling.selection_pfgs import select_automatic_recipes
 from helpers.sampling.sampling_pfgs import sample_pfgs
-from helpers.sampling.selection_llm import select_llm_recipes
+from helpers.sampling.selection_llm import (
+    experiments_for_prompt,
+    fill_prompt,
+    select_llm_recipes,
+)
 from helpers.data.metrics import calculate_rrmse
 from helpers.data.testset import load_testset
 
@@ -67,7 +71,7 @@ def main():
         n_points_per_dim=config["meshgrid_points_per_dim"],
     )
 
-    prompt_instructions = Path(files["prompt"]).read_text()
+    prompt_template = Path(files["prompt"]).read_text(encoding="utf-8")
     ml_logger.log_artifact(files["prompt"], "general")
 
     for iteration in range(1, config["n_iterations"] + 1):
@@ -186,12 +190,22 @@ def main():
         )
 
         log.info("Selecting recipes from Pareto front using LLM selector...")
+        prompt_instructions = fill_prompt(
+            template=prompt_template,
+            investigation_space=investigation_space,
+            optimization_problem=optimization_problem,
+        )
         selected_recipes, stats = select_llm_recipes(
             pareto_df=pareto_df,
             prompt_instructions=prompt_instructions,
             column_labels=investigation_space.labels,
             llm_config=config["llm"],
             seed=config["seed"] + iteration,
+            experiments=experiments_for_prompt(
+                experiments=experiment_dataset.to_dataframe(),
+                investigation_space=investigation_space,
+                optimization_problem=optimization_problem,
+            ),
         )
 
         if stats is not None:

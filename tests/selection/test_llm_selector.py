@@ -390,3 +390,45 @@ def test_select_recipes_records_outcome(
     )
 
     assert stats["outcome"] == outcome
+
+
+def test_build_prompt_without_experiments_has_no_sections(selector, pareto_front):
+    """Without experiments, the prompt is the instructions plus the front only."""
+    prompt = selector.build_prompt("Pick one.", pareto_front, COLUMN_LABELS)
+    assert "Performed experiments:" not in prompt
+    assert "Pareto front:" not in prompt
+
+
+def test_build_prompt_adds_rounded_experiments_before_front(selector, pareto_front):
+    """Experiments are added, rounded, before the Pareto front."""
+    experiments = pl.DataFrame(
+        {"temperature": [30.123456], "ph_value": [7.0], "yield": [0.987654]}
+    )
+    prompt = selector.build_prompt(
+        "Pick one.", pareto_front, COLUMN_LABELS, experiments=experiments
+    )
+    assert prompt.index("Performed experiments:") < prompt.index("Pareto front:")
+    assert "30.12" in prompt and "30.123456" not in prompt
+    assert "0.99" in prompt
+
+
+def test_select_recipes_sends_experiments_to_llm(selector, pareto_front):
+    """The prompt the LLM receives contains the performed experiments."""
+    prompts = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        return answer(0)
+
+    experiments = pl.DataFrame({"temperature": [31.0], "ph_value": [6.5]})
+    selector.select_recipes(
+        pareto_front,
+        "Pick one.",
+        COLUMN_LABELS,
+        ask,
+        n_votes=1,
+        max_calls=1,
+        threshold=0,
+        experiments=experiments,
+    )
+    assert "Performed experiments:" in prompts[0]

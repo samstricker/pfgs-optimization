@@ -31,6 +31,7 @@ class LLMSelector:
         n_votes: int = 10,
         max_calls: int = 30,
         threshold: float = 0.5,
+        experiments: Optional[pl.DataFrame] = None,
     ) -> Tuple[Optional[pl.DataFrame], Dict[str, Any]]:
         """Lets an LLM select a recipe from the Pareto front. The LLM is asked
         until it has given "n_votes" valid answers, or "max_calls" is reached.
@@ -48,6 +49,8 @@ class LLMSelector:
             max_calls (int): Maximum number of times the LLM is asked, so a model
                 that keeps giving invalid answers does not loop forever.
             threshold (float): Fraction of the valid votes the winning recipe needs.
+            experiments (Optional[pl.DataFrame]): Experiments performed so far, passed
+                to the LLM as context. Not added to the prompt if None.
 
         Returns:
             recipe_id_row (Optional[pl.DataFrame]): DataFrame containing the selected
@@ -66,7 +69,9 @@ class LLMSelector:
             subset=column_labels, keep="first", maintain_order=True
         )
         valid_ids = pareto_front["RecipeID"].to_list()
-        prompt = self.build_prompt(prompt_instructions, pareto_front, column_labels)
+        prompt = self.build_prompt(
+            prompt_instructions, pareto_front, column_labels, experiments=experiments
+        )
 
         while len(stats["votes"]) < n_votes and stats["n_calls"] < max_calls:
             answer = ask(prompt)
@@ -134,6 +139,7 @@ class LLMSelector:
         prompt_instructions: str,
         pareto_front: pl.DataFrame,
         column_labels: List[str],
+        experiments: Optional[pl.DataFrame] = None,
         decimals: int = 2,
     ) -> str:
         """Builds the prompt to be passed into the LLM. Combines prompt instructions
@@ -145,6 +151,9 @@ class LLMSelector:
                 config file.
             pareto_front (pl.DataFrame): DataFrame containing the Pareto front recipes.
             column_labels (List[str]): Column labels from Investigation Space.
+            experiments (Optional[pl.DataFrame]): Experiments performed so far. If
+                given, they are added before the Pareto front with their float
+                columns rounded.
             decimals (int): Number of decimals the objective values are rounded to.
 
         Returns:
@@ -154,8 +163,19 @@ class LLMSelector:
         prompt_front = pareto_front.select(
             ["RecipeID", *column_labels, *objective_cols]
         ).with_columns(pl.col(objective_cols).round(decimals))
-        prompt = prompt_instructions + "\n\n" + self.pareto_to_json(prompt_front)
-        return prompt
+        if experiments is None:
+            return prompt_instructions + "\n\n" + self.pareto_to_json(prompt_front)
+
+        prompt_experiments = experiments.with_columns(
+            pl.col(pl.Float32, pl.Float64).round(decimals)
+        )
+        return (
+            prompt_instructions
+            + "\n\nPerformed experiments:\n"
+            + self.pareto_to_json(prompt_experiments)
+            + "\n\nPareto front:\n"
+            + self.pareto_to_json(prompt_front)
+        )
 
     def parse_answer(
         self,
