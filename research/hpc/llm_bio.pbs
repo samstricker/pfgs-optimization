@@ -1,0 +1,60 @@
+#!/bin/bash
+# LLM selector on the bio case study: starts a vLLM server on 2 GPUs and runs
+# one optimisation per seed against it, all at the same time.
+#
+# Submit from the repo root on the login node:
+#   Test run:  qsub -l walltime=01:00:00 -v SEEDS=5,N_ITER=2 research/hpc/llm_bio.pbs
+#   Full run:  qsub research/hpc/llm_bio.pbs
+#
+# Results: ~/pfgs_runs/llm_<jobid>/seed_<seed>/  (mlflow.db, mlruns, run.log)
+#PBS -N llm_bio
+#PBS -l select=1:ncpus=16:mem=96gb:ngpus=2:gpu_type=L40S
+#PBS -l walltime=12:00:00
+
+cd "$PBS_O_WORKDIR"
+REPO="$PWD"
+SEEDS="${SEEDS:-5 10 15 20 25}"
+SEEDS="${SEEDS//:/ }"
+N_ITER="${N_ITER:-30}"
+MODEL="${MODEL:-Qwen/Qwen3.5-27B}"
+CONFIG="${CONFIG:-research/config/config_llm_bio_hpc.toml}"
+OUT="$HOME/pfgs_runs/llm_${PBS_JOBID%%.*}"
+mkdir -p "$OUT"
+echo "Seeds: $SEEDS | iterations: $N_ITER | model: $MODEL | results: $OUT"
+
+# --- 1. Start the LLM server in the background -------------------------------
+export HF_HOME="$EPHEMERAL/hf" HF_HUB_OFFLINE=1
+"$HOME/venvs/vllm/bin/vllm" serve "$MODEL" \
+    --tensor-parallel-size 2 --max-model-len 65536 --port 8000 \
+    > "$OUT/vllm.log" 2>&1 &
+VLLM_PID=$!
+trap 'kill $VLLM_PID 2>/dev/null' EXIT
+
+echo "Waiting for the LLM server (see $OUT/vllm.log) ..."
+for _ in $(seq 1 180); do
+    curl -sf http://localhost:8000/v1/models >/dev/null && break
+    if ! kill -0 $VLLM_PID 2>/dev/null; then
+        echo "LLM server crashed. Last lines of vllm.log:"; tail -30 "$OUT/vllm.log"; exit 1
+    fi
+    sleep 10
+done
+curl -sf http://localhost:8000/v1/models >/dev/null || { echo "Server not ready after 30 min"; exit 1; }
+echo "LLM server is ready."
+
+# --- 2. Run one optimisation per seed, in parallel ---------------------------
+PY="$REPO/.venv/bin/python"
+export OMP_NUM_THREADS=3
+PIDS=()
+for SEED in $SEEDS; do
+    RUN="$OUT/seed_$SEED"
+    "$PY" research/hpc/make_config.py "$CONFIG" "$RUN/config.toml" \
+        --seed "$SEED" --n-iterations "$N_ITER" --model "$MODEL"
+    (cd "$RUN" && "$PY" "$REPO/research/scripts/llm_run_optimisation.py" \
+        --config config.toml > run.log 2>&1) &
+    PIDS+=($!)
+    echo "Started seed $SEED (log: $RUN/run.log)"
+done
+
+FAILED=0
+for PID in "${PIDS[@]}"; do wait "$PID" || FAILED=$((FAILED + 1)); done
+echo "Done. Failed runs: $FAILED"

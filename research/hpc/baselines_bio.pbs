@@ -1,0 +1,47 @@
+#!/bin/bash
+# Baselines on the bio case study (no GPU): random selector and Pareto expert,
+# one run per seed and method, all at the same time.
+#
+# Submit from the repo root on the login node:
+#   Test run:  qsub -l walltime=01:00:00 -v SEEDS=5,N_ITER=2 research/hpc/baselines_bio.pbs
+#   Full run:  qsub research/hpc/baselines_bio.pbs
+#
+# Results: ~/pfgs_runs/baselines_<jobid>/<method>_seed_<seed>/
+#PBS -N baselines_bio
+#PBS -l select=1:ncpus=32:mem=64gb
+#PBS -l walltime=12:00:00
+
+cd "$PBS_O_WORKDIR"
+REPO="$PWD"
+SEEDS="${SEEDS:-5 10 15 20 25}"
+SEEDS="${SEEDS//:/ }"
+N_ITER="${N_ITER:-30}"
+OUT="$HOME/pfgs_runs/baselines_${PBS_JOBID%%.*}"
+mkdir -p "$OUT"
+echo "Seeds: $SEEDS | iterations: $N_ITER | results: $OUT"
+
+PY="$REPO/.venv/bin/python"
+export OMP_NUM_THREADS=3
+PIDS=()
+for SEED in $SEEDS; do
+    # Random selector: the LLM script with the random provider
+    RUN="$OUT/random_seed_$SEED"
+    "$PY" research/hpc/make_config.py research/config/config_llm_bio_hpc.toml \
+        "$RUN/config.toml" --seed "$SEED" --n-iterations "$N_ITER" --provider random
+    (cd "$RUN" && "$PY" "$REPO/research/scripts/llm_run_optimisation.py" \
+        --config config.toml > run.log 2>&1) &
+    PIDS+=($!)
+
+    # Pareto expert: Sam's script
+    RUN="$OUT/expert_seed_$SEED"
+    "$PY" research/hpc/make_config.py research/config/config_expert_bio.toml \
+        "$RUN/config.toml" --seed "$SEED" --n-iterations "$N_ITER"
+    (cd "$RUN" && "$PY" "$REPO/research/scripts/run_optimization.py" \
+        --config config.toml > run.log 2>&1) &
+    PIDS+=($!)
+    echo "Started random and expert for seed $SEED"
+done
+
+FAILED=0
+for PID in "${PIDS[@]}"; do wait "$PID" || FAILED=$((FAILED + 1)); done
+echo "Done. Failed runs: $FAILED"

@@ -1,0 +1,40 @@
+#!/bin/bash
+# One-time setup on the Imperial HPC. Run on the LOGIN node from the repo root:
+#   bash research/hpc/setup.sh
+# Safe to run again (e.g. after $EPHEMERAL deleted the model after 30 days).
+set -eo pipefail
+
+MODEL="${MODEL:-Qwen/Qwen3.5-27B}"
+
+if [ ! -f pyproject.toml ]; then
+    echo "Run this from the pfgs-optimization folder."; exit 1
+fi
+
+echo "=== 1/4 Installing uv (if missing)"
+if ! command -v uv >/dev/null; then
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+export PATH="$HOME/.local/bin:$PATH"
+
+echo "=== 2/4 Installing the project environment (.venv)"
+uv sync --group research
+
+echo "=== 3/4 Installing vLLM in its own environment (~/venvs/vllm)"
+if [ ! -x "$HOME/venvs/vllm/bin/vllm" ]; then
+    uv venv "$HOME/venvs/vllm" --python 3.12
+    uv pip install --python "$HOME/venvs/vllm/bin/python" vllm
+fi
+
+echo "=== 4/4 Downloading $MODEL to \$EPHEMERAL/hf (about 55 GB, can take a while)"
+export HF_HOME="$EPHEMERAL/hf"
+"$HOME/venvs/vllm/bin/hf" download "$MODEL"
+
+echo "=== Checking the bio data files"
+for f in research/.local/bio_is/is_6d.json \
+         research/.local/bio_opt/bio_mean_std_r_cpurity.json \
+         research/.local/dbiolab_defaults/MTP_1.json \
+         research/.local/dbiolab_defaults/recipe.json; do
+    [ -f "$f" ] || echo "MISSING: $f (copy research/.local from your laptop)"
+done
+
+echo "=== Setup done"
