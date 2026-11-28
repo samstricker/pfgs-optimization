@@ -1,8 +1,9 @@
 """Client for asking an LLM server for a structured answer."""
 
+import logging as log
 from typing import Any, Dict, Callable, Optional, List
 
-from openai import OpenAI
+from openai import APIError, OpenAI
 from openai.types.chat import ChatCompletionMessageParam
 from openai.types.shared_params import ResponseFormatJSONSchema
 
@@ -39,17 +40,22 @@ def ask_server(
             prompt (str): The complete prompt to send to the model.
 
         Returns:
-            str: The model's text answer, or an empty string if it gave none.
+            str: The model's text answer, or an empty string if it gave none or
+                the request failed. An empty string is counted as an invalid answer.
         """
         messages: List[ChatCompletionMessageParam] = [
             {"role": "user", "content": prompt}
         ]
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-            response_format=schema,
-            **(options or {}),
-        )
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                response_format=schema,
+                **(options or {}),
+            )
+        except APIError as error:
+            log.warning("LLM request failed: %s", error)
+            return ""
         return response.choices[0].message.content or ""
 
     return ask
