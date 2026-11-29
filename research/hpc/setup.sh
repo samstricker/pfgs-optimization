@@ -11,10 +11,10 @@ if [ ! -f pyproject.toml ]; then
 fi
 
 echo "=== 1/4 Installing uv (if missing)"
+export PATH="$HOME/.local/bin:$PATH"
 if ! command -v uv >/dev/null; then
     curl -LsSf https://astral.sh/uv/install.sh | sh
 fi
-export PATH="$HOME/.local/bin:$PATH"
 # Use uv's own self-contained Python. A Python from the login node's modules
 # needs libraries that compute nodes do not load, so jobs could not start it.
 export UV_PYTHON_PREFERENCE=only-managed
