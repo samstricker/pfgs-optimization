@@ -10,6 +10,11 @@ if [ ! -f pyproject.toml ]; then
     echo "Run this from the pfgs-optimization folder."; exit 1
 fi
 
+if ! curl -sI --max-time 10 https://huggingface.co >/dev/null; then
+    echo "No internet on this node. Exit this job and run setup on the login node instead."
+    exit 1
+fi
+
 echo "=== 1/4 Installing uv (if missing)"
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v uv >/dev/null; then
@@ -18,6 +23,8 @@ fi
 # Use uv's own self-contained Python. A Python from the login node's modules
 # needs libraries that compute nodes do not load, so jobs could not start it.
 export UV_PYTHON_PREFERENCE=only-managed
+# Same Python as the laptop; newer versions have no torch wheels yet.
+export UV_PYTHON=3.12
 
 echo "=== 2/4 Installing the project environment (.venv)"
 uv sync --group research
