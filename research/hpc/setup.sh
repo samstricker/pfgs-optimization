@@ -15,6 +15,9 @@ if ! command -v uv >/dev/null; then
     curl -LsSf https://astral.sh/uv/install.sh | sh
 fi
 export PATH="$HOME/.local/bin:$PATH"
+# Use uv's own self-contained Python. A Python from the login node's modules
+# needs libraries that compute nodes do not load, so jobs could not start it.
+export UV_PYTHON_PREFERENCE=only-managed
 
 echo "=== 2/4 Installing the project environment (.venv)"
 uv sync --group research
@@ -36,5 +39,11 @@ for f in research/.local/bio_is/is_6d.json \
          research/.local/dbiolab_defaults/recipe.json; do
     [ -f "$f" ] || echo "MISSING: $f (copy research/.local from your laptop)"
 done
+
+echo "=== Checking both environments start without the login node's libraries"
+env -u LD_LIBRARY_PATH .venv/bin/python -c "import paretodo, helpers, dbiolab" \
+    && echo "project environment OK"
+env -u LD_LIBRARY_PATH "$HOME/venvs/vllm/bin/python" -c "import vllm" \
+    && echo "vLLM environment OK"
 
 echo "=== Setup done"
