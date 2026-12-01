@@ -1,5 +1,6 @@
 """Merge MLflow runs copied back from the HPC into one local MLflow database."""
 
+import ast
 from argparse import ArgumentParser
 from pathlib import Path
 
@@ -13,8 +14,33 @@ def get_selector(tags: dict, params: dict) -> str:
     if provider == "random":
         return "random"
     if provider is not None:
-        return "llm"
+        label = "llm"
+        version = Path(params.get("prompt", "")).stem.rsplit("_", 1)[-1]
+        if version.startswith("v") and version[1:].isdigit() and version != "v1":
+            label = f"llm_{version}"
+        if get_thinking(params):
+            label += "_think"
+        return label
     return params.get("sampling_mode", "unknown")
+
+
+def get_thinking(params: dict) -> bool:
+    """Return True if the LLM run had thinking turned on."""
+    try:
+        llm = ast.literal_eval(params.get("llm", "{}"))
+    except (ValueError, SyntaxError):
+        return False
+    kwargs = (
+        llm.get("options", {}).get("extra_body", {}).get("chat_template_kwargs", {})
+    )
+    return bool(kwargs.get("enable_thinking", False))
+
+
+def get_prompt(tags: dict, params: dict):
+    """Return the prompt file name of an LLM run, or None for other selectors."""
+    if tags.get("Provider") in (None, "random") or "prompt" not in params:
+        return None
+    return Path(params["prompt"]).stem
 
 
 def chunks(items: list, size: int):
@@ -28,6 +54,10 @@ def copy_run(source: MlflowClient, target: MlflowClient, run, run_dir: Path, exp
     tags = dict(run.data.tags)
     params = dict(run.data.params)
     tags["Selector"] = get_selector(tags, params)
+    prompt = get_prompt(tags, params)
+    if prompt is not None:
+        tags["Prompt"] = prompt
+        tags["Thinking"] = str(get_thinking(params))
     tags["source_run_id"] = run.info.run_id
     if "used_fallback" in run.data.metrics:
         history = source.get_metric_history(run.info.run_id, "used_fallback")
@@ -89,6 +119,16 @@ def main():
                     continue
                 selector = copy_run(source, target, run, db.parent, exp_id)
                 print(f"copied: {db.parent.name} -> Selector={selector}")
+
+    for run in target.search_runs([exp_id], max_results=50000):
+        prompt = get_prompt(run.data.tags, run.data.params)
+        if prompt is not None and "Prompt" not in run.data.tags:
+            target.set_tag(run.info.run_id, "Prompt", prompt)
+            print(f"added Prompt={prompt} to {run.info.run_name}")
+        if prompt is not None and "Thinking" not in run.data.tags:
+            thinking = str(get_thinking(run.data.params))
+            target.set_tag(run.info.run_id, "Thinking", thinking)
+            print(f"added Thinking={thinking} to {run.info.run_name}")
 
 
 if __name__ == "__main__":
