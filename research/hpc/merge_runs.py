@@ -20,6 +20,9 @@ def get_selector(tags: dict, params: dict) -> str:
             label = f"llm_{version}"
         if get_thinking(params):
             label += "_think"
+        size = tags.get("Model", "").rsplit("-", 1)[-1]
+        if size and size != "27B":
+            label += f"_{size}"
         return label
     return params.get("sampling_mode", "unknown")
 

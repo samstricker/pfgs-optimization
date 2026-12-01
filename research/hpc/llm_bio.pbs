@@ -9,6 +9,7 @@ SEEDS="${SEEDS:-5 10 15 20 25}"
 SEEDS="${SEEDS//:/ }"
 N_ITER="${N_ITER:-30}"
 MODEL="${MODEL:-Qwen/Qwen3.5-27B}"
+TP="${TP:-2}"
 CONFIG="${CONFIG:-research/config/config_llm_bio_hpc.toml}"
 OUT="$HOME/pfgs_runs/llm_${PBS_JOBID%%.*}"
 mkdir -p "$OUT"
@@ -21,7 +22,7 @@ if [ -n "$REASONING_PARSER" ]; then
     echo "Reasoning parser: $REASONING_PARSER"
 fi
 "$HOME/venvs/vllm/bin/vllm" serve "$MODEL" \
-    --tensor-parallel-size 2 --max-model-len 65536 --port 8000 "${EXTRA_ARGS[@]}" \
+    --tensor-parallel-size "$TP" --max-model-len 65536 --port 8000 "${EXTRA_ARGS[@]}" \
     > "$OUT/vllm.log" 2>&1 &
 VLLM_PID=$!
 trap 'kill $VLLM_PID 2>/dev/null' EXIT
