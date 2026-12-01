@@ -8,7 +8,8 @@ Each recipe has these inputs:
 {input_fields}
 
 Each candidate on the Pareto front also has these predicted objectives:
-{objective_fields}
+- obj:max(μ(product_concentration)): the predicted product_concentration. Higher is better.
+- obj:max(σ(product_concentration)): the uncertainty of the predicted product_concentration. Testing an uncertain recipe teaches the model the most. Higher is better.
 
 Choose exactly one candidate recipe. Consider all objectives and where the recipe lies compared with the performed experiments.
 

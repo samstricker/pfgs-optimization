@@ -8,30 +8,21 @@ import polars as pl
 from paretodo import InvestigationSpace, LLMSelector, OptimizationProblem, ask_server
 from helpers.rng import make_random_ask
 
-OBJECTIVE_DESCRIPTIONS = {
-    "objective": "the predicted {var}.",
-    "standard_deviation": "the uncertainty of the predicted {var}. Testing an "
-    "uncertain recipe teaches the model the most.",
-    "constraint": "the predicted probability that the {var} constraint is met.",
-    "robustness": "the predicted robustness of {var} against small changes in "
-    "the inputs.",
-    "expected_improvement": "the expected improvement in {var}.",
-}
-
 
 def fill_prompt(
     template: str,
     investigation_space: InvestigationSpace,
-    optimization_problem: OptimizationProblem,
+    iteration: Optional[int] = None,
+    n_iterations: Optional[int] = None,
 ) -> str:
     """
-    Fills the placeholders {input_fields}, {objective_fields} and {example} in a
-    prompt template with the inputs and objectives of the current problem.
+    Fills the placeholders in a prompt template.
 
     Parameters:
         template (str): Prompt template read from the prompt file.
         investigation_space (InvestigationSpace): Inputs and their ranges.
-        optimization_problem (OptimizationProblem): Objectives of the problem.
+        iteration (Optional[int]): Current experiment number.
+        n_iterations (Optional[int]): Total number of experiments in the campaign.
 
     Returns:
         str: The prompt instructions with all placeholders filled.
@@ -40,16 +31,6 @@ def fill_prompt(
         f"- {var.name}: an input of the recipe, between {var.min} and {var.max}."
         for var in investigation_space.variables
     )
-
-    objective_lines = []
-    for label, axis in zip(
-        optimization_problem.objective_labels, optimization_problem.problem
-    ):
-        description = OBJECTIVE_DESCRIPTIONS.get(
-            axis.optimization_type, "the predicted {var}."
-        ).format(var=axis.var_name)
-        direction = "Lower is better." if axis.minimize else "Higher is better."
-        objective_lines.append(f"- {label}: {description} {direction}")
 
     lower, upper = investigation_space.bounds
     example_points = {
@@ -65,13 +46,28 @@ def fill_prompt(
         },
         ensure_ascii=False,
     )
-
-    # str.replace instead of str.format, because the template may contain JSON braces
-    return (
-        template.replace("{input_fields}", input_fields)
-        .replace("{objective_fields}", "\n".join(objective_lines))
-        .replace("{example}", example)
+    output_format = json.dumps(
+        {
+            "reasoning": "<one or two sentences explaining your choice>",
+            "recipe_id": "<RecipeID of the chosen candidate>",
+            "candidate_points": {
+                label: "<value copied from the chosen candidate>"
+                for label in investigation_space.labels
+            },
+        },
+        ensure_ascii=False,
     )
+
+    prompt = (
+        template.replace("{input_fields}", input_fields)
+        .replace("{example}", example)
+        .replace("{output_format}", output_format)
+    )
+    if iteration is not None:
+        prompt = prompt.replace("{iteration}", str(iteration))
+    if n_iterations is not None:
+        prompt = prompt.replace("{n_iterations}", str(n_iterations))
+    return prompt
 
 
 def experiments_for_prompt(

@@ -55,6 +55,7 @@ def main():
     ml_logger.add_tag("Provider", config["llm"]["provider"])
     if config["llm"]["provider"] != "random":
         ml_logger.add_tag("Model", config["llm"]["model"])
+        ml_logger.add_tag("Prompt", Path(files["prompt"]).stem)
 
     log.info("Generating initial samples using Latin Hypercube Sampling...")
     initial_samples = lhs_sampling(
@@ -193,7 +194,8 @@ def main():
         prompt_instructions = fill_prompt(
             template=prompt_template,
             investigation_space=investigation_space,
-            optimization_problem=optimization_problem,
+            iteration=iteration,
+            n_iterations=config["n_iterations"],
         )
         selected_recipes, stats = select_llm_recipes(
             pareto_df=pareto_df,
