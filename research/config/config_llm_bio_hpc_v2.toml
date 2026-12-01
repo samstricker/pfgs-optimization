@@ -1,0 +1,46 @@
+[parameters]
+name = "bio_llm"
+problem = "bio"
+algorithm = "pfgs"
+initial_samples = 10
+sampling_mode = "llm_selector"
+n_iterations = 30
+batch_size = 1
+seed = 25
+meshgrid_points_per_dim = 3
+
+[parameters.dbiolab]
+seed = 11
+objective_time = "end_of_batch"
+visualize = "false"
+reactor = "research/.local/dbiolab_defaults/MTP_1.json"
+mammalian_recipe = "research/.local/dbiolab_defaults/recipe.json"
+
+[parameters.nsga2_config]
+robustness_confidence = 0.0
+pop_size_per_dim = 50
+n_max_gen = 200
+seed = 11
+
+[parameters.discard_values]
+
+[parameters.llm]
+provider = "server"
+p_invalid = 0.0
+model = "Qwen/Qwen3.5-27B"
+base_url = "http://localhost:8000/v1"
+n_votes = 1
+max_calls = 1
+threshold = 0
+
+[parameters.llm.options]
+temperature = 0.7
+
+[parameters.llm.options.extra_body.chat_template_kwargs]
+enable_thinking = false
+
+[files]
+investigation_space = "research/.local/bio_is/is_6d.json"
+optimization_problem = "research/.local/bio_opt/bio_mean_std.json"
+testsets = []
+prompt = "research/prompts/bio_selector_v2.md"
