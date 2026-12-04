@@ -240,19 +240,21 @@ uv sync --group research          # the Studio runs iterations with the research
 uv run python -m paretodo.studio  # → http://127.0.0.1:8060
 ```
 
+**Step-by-step guide for your own data:** [src/paretodo/studio/README.md](src/paretodo/studio/README.md) (install → define inputs and objectives → load data → pick batches → feed lab results back).
+
 It reads `sqlite:///mlflow.db` in the current directory directly, so no MLflow server is needed. The **Store** picker in the top bar lists every `mlflow.db` in the project (e.g. `research/paper_results/mlflow.db`) and remembers your choice; `--tracking-uri` overrides it, `--port` changes the port.
 
 | Page | What operators do there |
 |------|-------------------------|
 | **Overview** | Campaign KPIs, best measured objective per iteration, problem and investigation space, suggested next step |
 | **Experiments** | Training data per iteration (new rows highlighted), scatter / parallel-coordinate exploration, CSV export |
-| **Pareto Front** | Side-by-side projections of every objective pair (filled = non-dominated in that 2-D view, open = rest of the front), single 2-D and parallel views; click / lasso / table ticks or *Auto-select* to build the next batch; requirement sliders to exclude regions; hover inspector; *Save batch to MLflow* (`selected_recipes.csv`) |
+| **Pareto Front** | Side-by-side projections of every objective pair (filled = non-dominated in that 2-D view, open = rest of the front), single 2-D and parallel views; click / lasso / table ticks or *Auto-select* to build the next batch (shown in a *Selected recipes* table); requirement sliders to exclude regions; hover inspector; *Save batch to MLflow* (`selected_recipes.csv`) |
 | **Design Space** | t-SNE (or PCA) map of the process inputs: where experiments were run (new ones highlighted) vs. where the Pareto and manufacturing candidates are now; distance-to-nearest-experiment indicators; per-input coverage; click a candidate to add it to the batch |
-| **Surrogate Model** | GP mean / σ contour over any two inputs (average, max or slice over the rest) and main-effect profiles |
+| **Surrogate Model** | GP mean / σ contour over any two inputs (average, max or slice over the rest) and main-effect profiles; only for iterations computed with *Compute the surrogate landscape* (off by default) |
 | **Compare Iterations** | Overlay the Pareto fronts of any two iterations (also across runs): attainment lines, hypervolume (optionally without σ axes), dominance coverage, best value per objective, objective distributions |
-| **Next Iteration** | Enter or upload measured lab results for the batch, add hand-designed recipes, then compute iteration *N + 1* in the background with a live log |
+| **Next Iteration** | Enter or upload measured lab results for the batch, add hand-designed recipes, then compute iteration *N + 1* in the background with a live log; manufacturing front and surrogate landscape are opt-in |
 | **Manufacturing** | The exploitation front (same objectives, every σ axis minimised): pairs view with the PFGS front in grey, recommended recipe (closest to utopia), mark and export recipes, compute it for any iteration in the background |
-| **Settings** | Switch tracking store, start a new campaign from your own data (see `research/00_run_your_own_dataset`), job history |
+| **Settings** | Switch tracking store; start a new campaign from one name or folder (definitions, results and its own `mlflow.db` are saved there), with editors for the investigation space (continuous / discrete list / categorical inputs) and the optimization problem; job history |
 
 A computed iteration is appended to the same MLflow run, with the same artifact names the research scripts use (`experiments.csv`, `meshgrid_predictions.csv`, `pareto_front_predictions.csv`, …), so the classic dashboard and the paper notebooks can read it too.
 

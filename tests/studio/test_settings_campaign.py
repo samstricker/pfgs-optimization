@@ -129,3 +129,15 @@ def test_space_editor_type_fields_and_add_value():
         {"visibility": "hidden"},
     )
     assert S._space_type_fields("continuous")[0] == {}
+
+
+def test_campaign_name_or_folder(tmp_path, monkeypatch):
+    """A name goes to ./campaigns/<name>; a path is used as is, named after it."""
+    monkeypatch.chdir(tmp_path)
+    assert S._campaign("Nancy v3") == ("Nancy v3", tmp_path / "campaigns" / "Nancy v3")
+    target = tmp_path / "elsewhere" / "trial_7"
+    assert S._campaign(str(target)) == ("trial_7", target)
+    assert S._store_uri(target) == f"sqlite:///{target}/mlflow.db"
+    for bad in ("", "   ", "a:b*"):
+        with pytest.raises(defs.DefinitionError):
+            S._campaign(bad)

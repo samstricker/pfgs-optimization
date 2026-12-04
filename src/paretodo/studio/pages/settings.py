@@ -133,7 +133,7 @@ def _new_mesh_enabled(landscape):
 
 PATH_FIELDS = {
     # input id: (dialog title, extension; FOLDER asks for a folder)
-    "new-folder": ("Choose the campaign folder", FOLDER),
+    "new-folder": ("Choose (or create) the campaign folder", FOLDER),
     "new-space": ("Choose the investigation space JSON", "json"),
     "new-problem": ("Choose the optimization problem JSON", "json"),
     "new-data": ("Choose the initial experiments (CSV or dataset JSON)", ""),
@@ -477,30 +477,12 @@ def _section(title, children, subtitle=None):
 
 def new_campaign_card():
     """Form for a new campaign: folder, definitions, initial data, NSGA-II."""
-    names = html.Div(
-        className="grid cols-3",
-        style={"gap": "12px"},
-        children=[
-            field(
-                "Experiment name",
-                dcc.Input(id="new-exp", type="text", value="my_campaign"),
-            ),
-            field(
-                "Run name",
-                dcc.Input(id="new-run", type="text", placeholder="optional"),
-            ),
-            html.Div(),
-        ],
-    )
     folder = _path_field(
-        "Campaign folder",
+        "Campaign name or folder",
         "new-folder",
-        str(Path.cwd() / "campaigns" / "my_campaign"),
-        hint=(
-            "Investigation space, optimization problem, initial design and every"
-            " iteration's results are saved here."
-        ),
-        placeholder="/path/to/folder",
+        "my_campaign",
+        hint=html.Span(id="new-folder-hint"),
+        placeholder="name, or /path/to/folder",
     )
     definitions = [
         _definition_block(
@@ -650,7 +632,7 @@ def new_campaign_card():
             className="stack",
             style={"gap": "22px"},
             children=[
-                _section("1 · Campaign", [names, folder]),
+                _section("1 · Campaign", [folder]),
                 _section("2 · Inputs and objectives", definitions),
                 html.Div(
                     className="grid cols-2",
@@ -1162,10 +1144,63 @@ def download_lhs(n, lhs_n, seed, *def_args):
     return dcc.send_data_frame(sheet.to_csv, "lhs_design.csv", index=False), no_update
 
 
-def _folder(path) -> Path:
-    if not path or not str(path).strip():
-        raise defs.DefinitionError("Choose a campaign folder.")
-    return Path(str(path).strip()).expanduser().resolve()
+CAMPAIGNS_DIR = "campaigns"
+STORE_FILE = "mlflow.db"
+
+
+def _campaign(value) -> tuple[str, Path]:
+    """Campaign name and folder from one field: a name or a folder path.
+
+    A plain name becomes ``./campaigns/<name>``; a path (with a slash, ``~`` or
+    ``.``) is used as is and named after its last part. Definitions, design,
+    every iteration's results and the MLflow store (``mlflow.db`` + artifacts)
+    all go into that folder.
+    """
+    text = str(value or "").strip()
+    if not text:
+        raise defs.DefinitionError("Give the campaign a name or choose a folder.")
+    if any(sep in text for sep in ("/", "\\")) or text.startswith(("~", ".")):
+        folder = Path(text).expanduser().resolve()
+        name = folder.name
+    else:
+        if not re.fullmatch(r"[\w.\- ]+", text):
+            raise defs.DefinitionError(
+                "Use letters, digits, spaces, '-', '_' or '.' in the campaign name."
+            )
+        name = text
+        folder = (Path.cwd() / CAMPAIGNS_DIR / name).resolve()
+    return name, folder
+
+
+def _folder(value) -> Path:
+    return _campaign(value)[1]
+
+
+def _store_uri(folder: Path) -> str:
+    return "sqlite:///" + str(folder / STORE_FILE)
+
+
+@callback(Output("new-folder-hint", "children"), Input("new-folder", "value"))
+def folder_hint(value):
+    """Where the campaign will be saved."""
+    try:
+        name, folder = _campaign(value)
+    except defs.DefinitionError as exc:
+        return html.Span(f"⚠ {exc}", className="err-text")
+    try:
+        shown = folder.relative_to(Path.cwd())
+    except ValueError:
+        shown = folder
+    taken = (folder / "Iteration_001").exists()
+    return [
+        f"Saved in {shown}/ (definitions, results and {STORE_FILE}) · "
+        f"MLflow experiment “{name}”",
+        (
+            html.Span(" · already holds a campaign", className="err-text")
+            if taken
+            else None
+        ),
+    ]
 
 
 def _save_definitions(folder: Path, space: dict, problem: dict) -> list[str]:
@@ -1209,9 +1244,8 @@ def save_definitions(
     Output("toast", "data", allow_duplicate=True),
     Output("active-job", "data", allow_duplicate=True),
     Output("url", "pathname", allow_duplicate=True),
+    Output("refresh-signal", "data", allow_duplicate=True),
     Input("new-go", "n_clicks"),
-    State("new-exp", "value"),
-    State("new-run", "value"),
     State("new-folder", "value"),
     State("new-design", "value"),
     State("new-data", "value"),
@@ -1229,13 +1263,12 @@ def save_definitions(
     State("new-gen", "value"),
     State("new-mesh", "value"),
     State("new-landscape", "value"),
+    State("refresh-signal", "data"),
     *DEF_STATES,
     prevent_initial_call=True,
 )
 def create(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals,too-many-return-statements,too-many-branches,too-many-statements
     n,
-    exp_name,
-    run_name,
     folder,
     design,
     data_path,
@@ -1253,17 +1286,18 @@ def create(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
     gen,
     mesh,
     landscape,
+    signal,
     *def_args,
 ):
-    """Save the campaign files to its folder and launch iteration 1."""
+    """Save the campaign files (and its MLflow store) to its folder; run iteration 1."""
     if not n:
-        return no_update, no_update, no_update
+        return no_update, no_update, no_update, no_update
 
     def fail(title, msg, tone="err"):
-        return toast(title, msg, tone), no_update, no_update
+        return toast(title, msg, tone), no_update, no_update, no_update
 
     try:
-        target = _folder(folder)
+        exp_name, target = _campaign(folder)
         space, problem = _both(*def_args)
     except defs.DefinitionError as exc:
         return fail("Check the campaign", str(exc))
@@ -1322,8 +1356,10 @@ def create(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         df.to_csv(csv, index=False)
         spec = {
             "run_id": None,
-            "experiment_name": exp_name or "pfgs_campaign",
-            "run_name": run_name or None,
+            "experiment_name": exp_name,
+            "run_name": exp_name,
+            "tracking_uri": _store_uri(target),
+            "artifact_location": str(target / "mlartifacts"),
             "iteration": 1,
             "campaign_dir": str(target),
             "investigation_space": str(target / defs.SPACE_FILE),
@@ -1340,7 +1376,10 @@ def create(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         }
         if model is not None:
             spec["simulate"] = model
-        job = JOBS.submit(f"New campaign · {spec['experiment_name']}", spec)
+        job = JOBS.submit(f"New campaign · {exp_name}", spec)
+        # show the campaign's own store from now on
+        SETTINGS.set_tracking_uri(spec["tracking_uri"], remember=True)
+        data.clear_caches()
     except defs.DefinitionError as exc:
         return fail("Check the file's columns", str(exc))
     except insilico.SimulationError as exc:
@@ -1357,9 +1396,10 @@ def create(  # pylint: disable=too-many-arguments,too-many-positional-arguments,
         else "Iteration 1 is being computed."
     )
     return (
-        toast("Campaign started", f"{what} Files: {target}", "ok"),
+        toast("Campaign started", f"{what} Files and MLflow store: {target}", "ok"),
         job.job_id,
         "/run",
+        {"n": (signal or {}).get("n", 0) + 1, "reset": True},
     )
 
 

@@ -173,6 +173,12 @@ def run(
         active = mlf.start_run(run_id=spec["run_id"])
         print(f"Appending {folder} to run {spec['run_id']}", flush=True)
     else:
+        artifacts = spec.get("artifact_location")
+        if artifacts and mlf.get_experiment_by_name(spec["experiment_name"]) is None:
+            # artifacts next to the campaign's mlflow.db (not ./mlruns of the cwd)
+            mlf.create_experiment(
+                spec["experiment_name"], artifact_location=Path(artifacts).as_uri()
+            )
         mlf.set_experiment(spec["experiment_name"])
         run_name = spec.get("run_name") or (
             f"Run_at_{dt.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}"

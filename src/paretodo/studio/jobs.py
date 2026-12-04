@@ -88,7 +88,7 @@ class JobManager:
             job_dir = SETTINGS.jobs_dir / job_id
             job_dir.mkdir(parents=True, exist_ok=True)
             spec = dict(spec)
-            spec["tracking_uri"] = SETTINGS.tracking_uri
+            spec.setdefault("tracking_uri", SETTINGS.tracking_uri)
             spec_path = job_dir / "spec.json"
             spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
             job = Job(job_id=job_id, title=title, spec=spec, status="running")
