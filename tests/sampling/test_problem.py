@@ -242,3 +242,30 @@ class TestBaseProblem:
 
         assert isinstance(objectives, list)
         assert len(objectives) == 1
+
+
+def test_snap_to_grid_keeps_candidates_on_the_grid():
+    """Normalized candidates snap to steps / category codes; continuous stay."""
+    space = InvestigationSpace.from_dict(
+        {
+            "variables": [
+                {"name": "v", "min": 10.0, "max": 30.0, "discretization": 5.0},
+                {"name": "t", "type": "continuous", "min": 0.0, "max": 1.0},
+                {"name": "e", "type": "categorical", "categories": ["a", "b", "c"]},
+            ]
+        }
+    )
+    axis = OptimizationAxis(
+        var_name="y",
+        minimize=True,
+        optimization_type="objective",
+        lower_bound=None,
+        upper_bound=None,
+    )
+    problem = SimpleProblem(
+        investigation_space=space,
+        optimization_problem=OptimizationProblem(problem=[axis]),
+    )
+    snapped = problem.snap_to_grid(np.array([[0.13, 0.37, 0.8], [0.0, 1.0, 0.2]]))
+    # 10 + 0.13 * 20 = 12.6 -> 15 -> 0.25 ; codes 1.6 -> 2 -> 1.0, 0.4 -> 0 -> 0.0
+    np.testing.assert_allclose(snapped, [[0.25, 0.37, 1.0], [0.0, 1.0, 0.0]])

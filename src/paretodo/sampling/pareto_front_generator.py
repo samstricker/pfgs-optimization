@@ -11,10 +11,24 @@ from pymoo.algorithms.moo.nsga2 import NSGA2
 from pymoo.optimize import minimize
 from pymoo.termination.default import DefaultMultiObjectiveTermination
 from pymoo.core.callback import Callback
+from pymoo.core.repair import Repair
 from pymoo.indicators.hv import HV
 from tqdm import tqdm
 
 from paretodo.sampling import BaseProblem
+
+
+class GridRepair(Repair):
+    """Keep every NSGA-II candidate on the investigation-space grid.
+
+    Discretized and categorical variables are snapped after sampling, crossover
+    and mutation, so (with duplicate elimination) the population only holds
+    distinct, realisable recipes instead of near-copies of the same one.
+    """
+
+    def _do(self, problem, X, **kwargs):
+        snap = getattr(problem, "snap_to_grid", None)
+        return snap(X) if snap is not None else X
 
 
 class TqdmCallback(Callback):
@@ -144,6 +158,8 @@ class ParetoFrontGenerator:
         algorithm = NSGA2(
             pop_size=(self.problem.n_var * self.pop_size_per_dim),
             seed=self.seed,
+            repair=GridRepair(),
+            eliminate_duplicates=True,
         )
         termination = DefaultMultiObjectiveTermination(
             xtol=1e-8, ftol=1e-8, period=50, n_max_gen=self.n_max_gen

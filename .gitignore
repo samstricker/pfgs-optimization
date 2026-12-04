@@ -10,3 +10,5 @@ mlflow.db
 *report.log
 *.temp
 *.DS_Store
+campaigns/*
+video/**

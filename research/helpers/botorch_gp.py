@@ -5,7 +5,7 @@ from typing import List, Optional
 import numpy as np
 import torch
 
-from botorch.models import SingleTaskGP
+from botorch.models import MixedSingleTaskGP, SingleTaskGP
 from botorch.fit import fit_gpytorch_mll
 from gpytorch.mlls import ExactMarginalLogLikelihood
 
@@ -15,7 +15,15 @@ from helpers.data.dataset import Dataset
 class BoTorchGP:
     """Gaussian Process regression model using BoTorch."""
 
-    def __init__(self):
+    def __init__(self, cat_dims: Optional[List[int]] = None):
+        """
+        Parameters
+        ----------
+        cat_dims : Optional[List[int]]
+            Column indices of categorical inputs. When given, a
+            ``MixedSingleTaskGP`` with a categorical kernel on those columns is used.
+        """
+        self.cat_dims = list(cat_dims or [])
         self.models: List[SingleTaskGP] = []
         self.train_dataset: Optional[Dataset] = None
         self.mll = None
@@ -38,10 +46,17 @@ class BoTorchGP:
         self.models = []
         for task_idx in range(num_tasks):
             y_tensor = y_data[:, task_idx : task_idx + 1]
-            model = SingleTaskGP(
-                train_X=x_tensor,
-                train_Y=y_tensor,
-            )
+            if self.cat_dims:
+                model = MixedSingleTaskGP(
+                    train_X=x_tensor,
+                    train_Y=y_tensor,
+                    cat_dims=self.cat_dims,
+                )
+            else:
+                model = SingleTaskGP(
+                    train_X=x_tensor,
+                    train_Y=y_tensor,
+                )
             mll = ExactMarginalLogLikelihood(model.likelihood, model)
             fit_gpytorch_mll(mll)
             self.models.append(model)

@@ -45,6 +45,18 @@ class BaseProblem(Problem):
         self.best_values: Dict[str, float] = {}
         self.samples_per_dimension = samples_per_dimension
 
+    def snap_to_grid(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Snap normalized candidates ([0, 1] per variable) to the variable grid.
+
+        Each variable is mapped to real units, snapped (discrete: nearest listed
+        value, categorical: nearest code, continuous: nearest step if one is
+        given), clipped to its bounds and mapped back.
+        """
+        lo = np.array([v.min for v in self.investigation_space.variables])
+        hi = np.array([v.max for v in self.investigation_space.variables])
+        real = lo + np.asarray(x, dtype=np.float64) * (hi - lo)
+        return (self.investigation_space.round(real) - lo) / (hi - lo)
+
     def set_best_values(self, best_values: Dict[str, float]) -> None:
         """Set the best values for the optimization axes."""
         if not isinstance(best_values, Dict):

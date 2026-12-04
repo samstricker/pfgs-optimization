@@ -8,7 +8,48 @@ from typing import List, Optional, Tuple
 import numpy as np
 from numpy.typing import NDArray
 
-from .investigation_space_var import InvestigationSpaceVariable
+from .investigation_space_var import VARIABLE_TYPES, InvestigationSpaceVariable
+
+
+def _variable_from_dict(var: dict) -> InvestigationSpaceVariable:
+    """One variable from its dict form, honouring (or inferring) its ``type``.
+
+    For backwards compatibility a ``discrete`` entry without ``values`` but with
+    min / max / discretization is read as a continuous variable with a step.
+    """
+    name = var["name"]
+    var_type = var.get("type")
+    if var_type is None:
+        var_type = (
+            "categorical"
+            if var.get("categories")
+            else "discrete" if var.get("values") else "continuous"
+        )
+    if var_type not in VARIABLE_TYPES:
+        raise ValueError(
+            f"Variable '{name}': type must be one of {list(VARIABLE_TYPES)}, "
+            f"got {var_type!r}."
+        )
+    if var_type == "categorical":
+        if not var.get("categories"):
+            raise ValueError(
+                f"Variable '{name}': a categorical variable needs categories."
+            )
+        return InvestigationSpaceVariable.categorical(name, var["categories"])
+    if var_type == "discrete":
+        if var.get("values"):
+            return InvestigationSpaceVariable.discrete(
+                name, var["values"], expected_error=var.get("expected_error")
+            )
+        if var.get("discretization") is None:
+            raise ValueError(f"Variable '{name}': a discrete variable needs values.")
+    return InvestigationSpaceVariable(
+        name=name,
+        min=var["min"],
+        max=var["max"],
+        discretization=var.get("discretization"),
+        expected_error=var.get("expected_error"),
+    )
 
 
 @dataclass(frozen=True)
@@ -38,17 +79,20 @@ class InvestigationSpace:
             The created InvestigationSpace instance.
         """
         data = json.loads(json_path.read_text())
-        variables = [
-            InvestigationSpaceVariable(
-                name=var["name"],
-                min=var["min"],
-                max=var["max"],
-                discretization=var["discretization"],
-                expected_error=var["expected_error"],
-            )
-            for var in data.get("variables", [])
-        ]
-        return cls(variables=variables)
+        return cls.from_dict(data)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "InvestigationSpace":
+        """Create an InvestigationSpace from its dict form (see :meth:`as_dict`).
+
+        Each variable may carry a ``type`` (``continuous``, ``discrete`` or
+        ``categorical``); without one it is inferred from the other fields.
+        A continuous variable ignores ``discretization``; a discrete one needs it;
+        a categorical one needs ``categories`` and ignores min/max/step.
+        """
+        return cls(
+            variables=[_variable_from_dict(var) for var in data.get("variables", [])]
+        )
 
     def to_json(self, file_path: Path):
         """Save the InvestigationSpace instance to a JSON file.
@@ -102,6 +146,11 @@ class InvestigationSpace:
         return lower_int_bounds, upper_int_bounds
 
     @property
+    def categorical_dims(self) -> List[int]:
+        """Column indices of the categorical variables."""
+        return [i for i, var in enumerate(self.variables) if var.is_categorical]
+
+    @property
     def n_var(self) -> int:
         """Get the number of variables in the investigation space."""
         return len(self.variables)
@@ -129,43 +178,43 @@ class InvestigationSpace:
         return real_values
 
     def round(self, real_values: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Round the real values to the nearest discretized values.
+        """Snap real values onto each variable's grid (see ``snap``).
 
         Parameters
         ----------
         real_values : NDArray[np.float64]
-            The real values to round.
+            The real values to round, one column per variable.
 
         Returns
         -------
         NDArray[np.float64]
-            The rounded values.
+            The snapped values: nearest listed value (discrete), nearest code
+            (categorical), nearest step (continuous with a step); continuous
+            variables without a step are only clipped to their bounds.
         """
-        rounded_values = np.zeros_like(real_values, dtype=np.float64)
+        rounded_values = np.array(real_values, dtype=np.float64, copy=True)
         for i, var in enumerate(self.variables):
-            if var.discretization is None:
-                raise ValueError(
-                    f"Variable '{var.name}' does not have a discretization defined."
-                )
-            rounded_values[:, i] = (
-                np.round(real_values[:, i] / var.discretization) * var.discretization
-            )
+            rounded_values[:, i] = var.snap(rounded_values[:, i])
         return rounded_values
 
     def as_dict(self):
         """Convert the InvestigationSpace instance to a dictionary."""
-        return {
-            "variables": [
-                {
-                    "name": var.name,
-                    "min": var.min,
-                    "max": var.max,
-                    "discretization": var.discretization,
-                    "expected_error": var.expected_error,
-                }
-                for var in self.variables
-            ]
-        }
+        variables = []
+        for var in self.variables:
+            entry = {
+                "name": var.name,
+                "type": var.var_type,
+                "min": var.min,
+                "max": var.max,
+                "discretization": var.discretization,
+                "expected_error": var.expected_error,
+            }
+            if var.categories is not None:
+                entry["categories"] = list(var.categories)
+            if var.values is not None:
+                entry["values"] = list(var.values)
+            variables.append(entry)
+        return {"variables": variables}
 
     def create_meshgrid(
         self, points_per_dim: int
@@ -182,7 +231,12 @@ class InvestigationSpace:
 
         grids = []
         for var in self.variables:
-            grid = np.linspace(var.min, var.max, points_per_dim)
+            if var.is_categorical:
+                grid = np.arange(len(var.categories or ()), dtype=np.float64)
+            elif var.values is not None:
+                grid = np.asarray(var.values, dtype=np.float64)
+            else:
+                grid = np.linspace(var.min, var.max, points_per_dim)
             grids.append(grid)
         mesh = np.meshgrid(*grids, indexing="ij")
         meshgrid_points = np.vstack([m.flatten() for m in mesh]).T

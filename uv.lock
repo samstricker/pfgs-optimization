@@ -764,7 +764,7 @@ wheels = [
 [[package]]
 name = "dbiolab"
 version = "0.1.0"
-source = { git = "https://github.com/samstricker/digital_biolab?branch=main#785bc6d12886138ecc84d732f8c312de5bd387ec" }
+source = { git = "https://github.com/samstricker/digital_biolab?tag=0.1.0#785bc6d12886138ecc84d732f8c312de5bd387ec" }
 dependencies = [
     { name = "ipykernel" },
     { name = "nbformat" },
@@ -2663,7 +2663,7 @@ dev = [
 ]
 research = [
     { name = "botorch", specifier = ">=0.18.1" },
-    { name = "dbiolab", git = "https://github.com/samstricker/digital_biolab?branch=main" },
+    { name = "dbiolab", git = "https://github.com/samstricker/digital_biolab?tag=0.1.0" },
     { name = "ipykernel", specifier = ">=7.3.0" },
     { name = "pydoe3", specifier = ">=1.6.2" },
     { name = "toml", specifier = ">=0.10.2" },

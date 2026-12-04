@@ -44,6 +44,13 @@ pfgs-optimization/
 │       ├── theme/                       # Plotly theme
 │       ├── callbacks/                   # Dash callback handlers
 │       └── utils/                       # Plotting helpers
+│   └── studio/                          # PFGS Studio (new HITL workbench)
+│       ├── __main__.py                  # Entry point: python -m paretodo.studio
+│       ├── app.py                       # Shell: sidebar, context bar, shared state
+│       ├── pages/                       # Overview, Experiments, Pareto, Model, Compare, Run, Settings
+│       ├── data.py / analysis.py        # MLflow access, Pareto metrics (hypervolume, dominance)
+│       ├── jobs.py / worker.py          # Background iteration runner
+│       └── assets/                      # CSS + icons
 ├── research/                            # Paper code + tutorial, see research/Readme.md
 ├── tests/
 │   ├── data_models/
@@ -221,6 +228,33 @@ uv run python -m paretodo.dashboard.start
 Opens at [http://localhost:8055](http://localhost:8055). The dashboard reads results through the MLflow tracking server, so start the MLflow UI first (see above). The MLflow port is set in the dashboard and defaults to 5000.
 
 For the contour/GP plots to work, log a `"meshgrid"` DataFrame per iteration containing the full prediction grid over the investigation space.
+
+---
+
+## PFGS Studio (new interactive workbench)
+
+PFGS Studio is a newer, app-style interface for running a human-in-the-loop campaign end to end. It lives in `src/paretodo/studio/`; the classic dashboard above is unchanged.
+
+```bash
+uv sync --group research          # the Studio runs iterations with the research GP/NSGA-II code
+uv run python -m paretodo.studio  # → http://127.0.0.1:8060
+```
+
+It reads `sqlite:///mlflow.db` in the current directory directly, so no MLflow server is needed. The **Store** picker in the top bar lists every `mlflow.db` in the project (e.g. `research/paper_results/mlflow.db`) and remembers your choice; `--tracking-uri` overrides it, `--port` changes the port.
+
+| Page | What operators do there |
+|------|-------------------------|
+| **Overview** | Campaign KPIs, best measured objective per iteration, problem and investigation space, suggested next step |
+| **Experiments** | Training data per iteration (new rows highlighted), scatter / parallel-coordinate exploration, CSV export |
+| **Pareto Front** | Side-by-side projections of every objective pair (filled = non-dominated in that 2-D view, open = rest of the front), single 2-D and parallel views; click / lasso / table ticks or *Auto-select* to build the next batch; requirement sliders to exclude regions; hover inspector; *Save batch to MLflow* (`selected_recipes.csv`) |
+| **Design Space** | t-SNE (or PCA) map of the process inputs: where experiments were run (new ones highlighted) vs. where the Pareto and manufacturing candidates are now; distance-to-nearest-experiment indicators; per-input coverage; click a candidate to add it to the batch |
+| **Surrogate Model** | GP mean / σ contour over any two inputs (average, max or slice over the rest) and main-effect profiles |
+| **Compare Iterations** | Overlay the Pareto fronts of any two iterations (also across runs): attainment lines, hypervolume (optionally without σ axes), dominance coverage, best value per objective, objective distributions |
+| **Next Iteration** | Enter or upload measured lab results for the batch, add hand-designed recipes, then compute iteration *N + 1* in the background with a live log |
+| **Manufacturing** | The exploitation front (same objectives, every σ axis minimised): pairs view with the PFGS front in grey, recommended recipe (closest to utopia), mark and export recipes, compute it for any iteration in the background |
+| **Settings** | Switch tracking store, start a new campaign from your own data (see `research/00_run_your_own_dataset`), job history |
+
+A computed iteration is appended to the same MLflow run, with the same artifact names the research scripts use (`experiments.csv`, `meshgrid_predictions.csv`, `pareto_front_predictions.csv`, …), so the classic dashboard and the paper notebooks can read it too.
 
 ---
 

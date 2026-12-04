@@ -70,10 +70,29 @@ class GenericProblem(BaseProblem):
         data.y_data = None
         data.y_errors = None
         data.normalized = normalized
-        x_rounded = self.investigation_space.round(x)
-        data.x_data = x_rounded
+        data.x_data = self._round_to_grid(x, normalized)
         predictions = self.model.predict(data)
         return predictions, predictions.to_dataframe()
+
+    def _round_to_grid(
+        self, x: NDArray[np.float64], normalized: bool
+    ) -> NDArray[np.float64]:
+        """Snap x to the discretization grid, which is defined in real units.
+
+        When ``normalized`` is True, x is min-max scaled to [0, 1]; it is mapped
+        back to real units, rounded, clipped to the bounds and re-scaled.
+        Rounding the scaled values directly would collapse every candidate onto
+        the lower bound whenever a discretization step is larger than 1.
+        """
+        if not normalized:
+            return self.investigation_space.round(x)
+        labels = self.dataset.x_labels
+        lo = np.array([self.dataset.normalizer_min[label] for label in labels])
+        hi = np.array([self.dataset.normalizer_max[label] for label in labels])
+        span = hi - lo
+        x_real = self.investigation_space.round(lo + np.asarray(x) * span)
+        x_real = np.clip(x_real, lo, hi)
+        return (x_real - lo) / span
 
     def predict_pso(self, x) -> Tuple[Dataset, pl.DataFrame]:
         """Predict the objective values for a given input x without normalization.

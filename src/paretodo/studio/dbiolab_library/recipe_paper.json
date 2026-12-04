@@ -1,0 +1,102 @@
+{
+    "name": "Test Recipe",
+    "celltype": {
+        "name": "celltype_paper_1",
+        "mu_max": 0.0451639932,
+        "k_lysis": 0.0446990515,
+        "k_deg_gln": 0.0013441722,
+        "k_death_max": 0.0101556537,
+        "k_death_mu": 0.0145125692,
+        "k_sat_lac": 141.4574131165,
+        "k_sat_ammonia": 37.778062819,
+        "k_sat_glc": 1.1634941712,
+        "k_sat_gln": 0.2123961928,
+        "y_ammonia": 9.98e-08,
+        "y_lactate": 0.8061528449,
+        "y_cells_glc": 153303245.24868935,
+        "y_cells_gln": 8363679425.5848055,
+        "m_glc": 4e-10,
+        "m_gln": 0.0,
+        "ph_opt": 6.7,
+        "ph_robustness_factor": 1.1,
+        "steepness_factor_ph_l": 0.8,
+        "steepness_factor_ph_r": 0.3,
+        "smoothness_factor_ph_l": 1.5,
+        "smoothness_factor_ph_r": 3.5,
+        "e_activation": 33.4,
+        "temperature_robustness_factor": 1.1,
+        "steepness_factor_t_l": 0.2,
+        "steepness_factor_t_r": 0.7,
+        "smoothness_factor_t_l": 3.0,
+        "smoothness_factor_t_r": 8.0,
+        "y_product_from_total": 9.98e-08,
+        "y_product_from_viable": 4.9308e-06,
+        "hcp_per_cell": 2e-06,
+        "k_agg_product": 3e-06
+    },
+    "temperature": 33.4,
+    "ph_value": 7.2,
+    "initial_conditions": {
+        "c_product": 0.0,
+        "x_total": 800000.0,
+        "x_viable": 800000.0,
+        "x_dead": 0.0,
+        "c_glc": 4.0,
+        "c_gln": 4.0,
+        "c_lac": 0.0,
+        "c_ammonia": 0.0,
+        "c_aggregates": 0.0
+    },
+    "feeding_strategy": [
+        {
+            "time_point": 120.0,
+            "feed_concentrations": {
+                "c_product": 0.0,
+                "x_total": 0.0,
+                "x_viable": 0.0,
+                "x_dead": 0.0,
+                "c_glc": 2.0,
+                "c_gln": 1.0,
+                "c_lac": 0.0,
+                "c_ammonia": 0.0,
+                "c_aggregates": 0.0
+            }
+        },
+        {
+            "time_point": 240.0,
+            "feed_concentrations": {
+                "c_product": 0.0,
+                "x_total": 0.0,
+                "x_viable": 0.0,
+                "x_dead": 0.0,
+                "c_glc": 2.0,
+                "c_gln": 1.0,
+                "c_lac": 0.0,
+                "c_ammonia": 0.0,
+                "c_aggregates": 0.0
+            }
+        }
+    ],
+    "runtime": 336.0,
+    "measurement_intervals": 12.0,
+    "noise_parameters": {
+        "process_noise_c_product": 0.0,
+        "process_noise_x_total": 0.0,
+        "process_noise_x_viable": 0.0,
+        "process_noise_x_dead": 0.0,
+        "process_noise_c_glc": 0.0,
+        "process_noise_c_gln": 0.0,
+        "process_noise_c_lac": 0.0,
+        "process_noise_c_ammonia": 0.0,
+        "process_noise_c_aggregates": 0.0,
+        "measurement_noise_c_product": 0.0,
+        "measurement_noise_x_total": 0.0,
+        "measurement_noise_x_viable": 0.0,
+        "measurement_noise_x_dead": 0.0,
+        "measurement_noise_c_glc": 0.0,
+        "measurement_noise_c_gln": 0.0,
+        "measurement_noise_c_lac": 0.0,
+        "measurement_noise_c_ammonia": 0.0,
+        "measurement_noise_c_aggregates": 0.0
+    }
+}

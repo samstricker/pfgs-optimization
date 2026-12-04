@@ -23,8 +23,11 @@ build-backend = "setuptools.build_meta"
 where = ["src", "research"]
 include = ["paretodo*", "helpers*"]
 
+[tool.setuptools.package-data]
+"paretodo.studio" = ["assets/*", "dbiolab_library/*.json"]
+
 [tool.uv.sources]
-dbiolab = { git = "https://github.com/samstricker/digital_biolab", branch = "main" }
+dbiolab = { git = "https://github.com/samstricker/digital_biolab", tag = "0.1.0" }
 
 [dependency-groups]
 dev = ["black>=26.3.1", "mypy>=1.20.1", "pylint>=4.0.5", "pytest>=9.0.3"]
