@@ -1,6 +1,7 @@
 """Merge MLflow runs copied back from the HPC into one local MLflow database."""
 
 import ast
+import re
 from argparse import ArgumentParser
 from pathlib import Path
 
@@ -15,9 +16,12 @@ def get_selector(tags: dict, params: dict) -> str:
         return "random"
     if provider is not None:
         label = "llm"
-        version = Path(params.get("prompt", "")).stem.rsplit("_", 1)[-1]
-        if version.startswith("v") and version[1:].isdigit() and version != "v1":
-            label = f"llm_{version}"
+        version = re.search(r"_(v\d+)", Path(params.get("prompt", "")).stem)
+        if version is not None and version.group(1) != "v1":
+            label = f"llm_{version.group(1)}"
+        label += {"filter_pick": "_filter1", "filter_then_pick": "_filter2"}.get(
+            get_llm_config(params).get("mode", "pick"), ""
+        )
         if get_thinking(params):
             label += "_think"
         size = tags.get("Model", "").rsplit("-", 1)[-1]
@@ -30,12 +34,17 @@ def get_selector(tags: dict, params: dict) -> str:
     return params.get("sampling_mode", "unknown")
 
 
+def get_llm_config(params: dict) -> dict:
+    """Return the logged LLM config of a run, or an empty dict."""
+    try:
+        return ast.literal_eval(params.get("llm", "{}"))
+    except (ValueError, SyntaxError):
+        return {}
+
+
 def get_thinking(params: dict) -> bool:
     """Return True if the LLM run had thinking turned on."""
-    try:
-        llm = ast.literal_eval(params.get("llm", "{}"))
-    except (ValueError, SyntaxError):
-        return False
+    llm = get_llm_config(params)
     kwargs = (
         llm.get("options", {}).get("extra_body", {}).get("chat_template_kwargs", {})
     )

@@ -10,6 +10,7 @@ def make_random_ask(
     column_labels: List[str],
     seed: Optional[int] = None,
     p_invalid: float = 0.0,
+    answer_format: str = "pick",
 ) -> Callable[[str], str]:
     """Create a stand-in for an LLM that answers with a random recipe.
 
@@ -22,6 +23,10 @@ def make_random_ask(
         seed (Optional[int]): Seed for the random number generator.
         p_invalid (float): Chance of answering with an ID that is not on the
             Pareto front, to mimic a hallucinating LLM.
+        answer_format (str): "pick" (recipe only), "filter" (thresholds only) or
+            "filter_pick" (thresholds and a recipe inside them). The random
+            threshold keeps the recipes with a predicted mean at least that of a
+            random recipe.
 
     Returns:
         Callable[[str], str]: Function that ignores the prompt and returns
@@ -33,17 +38,26 @@ def make_random_ask(
         subset=column_labels, keep="first", maintain_order=True
     ).to_dicts()
 
+    mean_col = next(
+        (col for col in pareto_front.columns if col.startswith("obj:max(μ")), None
+    )
+
     def ask(prompt: str) -> str:  # pylint: disable=unused-argument
-        recipe = rng.choice(recipes)
+        answer = {"reasoning": "Random choice."}
+        candidates = recipes
+        if answer_format in ("filter", "filter_pick"):
+            min_mean = rng.choice(recipes)[mean_col]
+            answer["discard_values"] = {mean_col: {"min": min_mean, "max": None}}
+            candidates = [r for r in recipes if r[mean_col] >= min_mean]
+        if answer_format == "filter":
+            return json.dumps(answer)
+
+        recipe = rng.choice(candidates)
         recipe_id = recipe["RecipeID"]
         if rng.random() < p_invalid:
             recipe_id = pareto_front["RecipeID"].max() + 1
-        return json.dumps(
-            {
-                "reasoning": "Random choice.",
-                "recipe_id": recipe_id,
-                "candidate_points": {col: recipe[col] for col in column_labels},
-            }
-        )
+        answer["recipe_id"] = recipe_id
+        answer["candidate_points"] = {col: recipe[col] for col in column_labels}
+        return json.dumps(answer)
 
     return ask

@@ -53,6 +53,8 @@ def main():
     ml_logger.add_tag("Algorithm", config["algorithm"])
     ml_logger.add_tag("Problem", config["problem"])
     ml_logger.add_tag("Provider", config["llm"]["provider"])
+    mode = config["llm"].get("mode", "pick")
+    ml_logger.add_tag("Mode", mode)
     if config["llm"]["provider"] != "random":
         ml_logger.add_tag("Model", config["llm"]["model"])
         ml_logger.add_tag("Prompt", Path(files["prompt"]).stem)
@@ -74,6 +76,10 @@ def main():
 
     prompt_template = Path(files["prompt"]).read_text(encoding="utf-8")
     ml_logger.log_artifact(files["prompt"], "general")
+    filter_template = None
+    if mode == "filter_then_pick":
+        filter_template = Path(files["filter_prompt"]).read_text(encoding="utf-8")
+        ml_logger.log_artifact(files["filter_prompt"], "general")
 
     for iteration in range(1, config["n_iterations"] + 1):
         optimization_problem = OptimizationProblem.from_json(
@@ -191,13 +197,26 @@ def main():
         )
 
         log.info("Selecting recipes from Pareto front using LLM selector...")
+        objective_cols = [col for col in pareto_df.columns if col.startswith("obj")]
         prompt_instructions = fill_prompt(
             template=prompt_template,
             investigation_space=investigation_space,
             iteration=iteration,
             n_iterations=config["n_iterations"],
+            answer_format="filter_pick" if mode == "filter_pick" else "pick",
+            objective_cols=objective_cols,
         )
-        selected_recipes, stats = select_llm_recipes(
+        filter_instructions = None
+        if filter_template is not None:
+            filter_instructions = fill_prompt(
+                template=filter_template,
+                investigation_space=investigation_space,
+                iteration=iteration,
+                n_iterations=config["n_iterations"],
+                answer_format="filter",
+                objective_cols=objective_cols,
+            )
+        selected_recipes, stats, candidates = select_llm_recipes(
             pareto_df=pareto_df,
             prompt_instructions=prompt_instructions,
             column_labels=investigation_space.labels,
@@ -208,6 +227,7 @@ def main():
                 investigation_space=investigation_space,
                 optimization_problem=optimization_problem,
             ),
+            filter_instructions=filter_instructions,
         )
 
         if stats is not None:
@@ -215,6 +235,12 @@ def main():
             ml_logger.log_metric(
                 name="n_invalid", value=stats["n_invalid"], step=iteration
             )
+            if "filter_valid" in stats:
+                for key in ("n_front", "n_kept", "filter_valid"):
+                    if stats[key] is not None:
+                        ml_logger.log_metric(
+                            name=key, value=int(stats[key]), step=iteration
+                        )
             ml_logger.log_dict(
                 dictionary=stats, artifact_file=f"Iteration_{iteration:03d}/stats.json"
             )
@@ -227,7 +253,7 @@ def main():
         if selected_recipes is None:
             log.info("No recipe selected by LLM. Fallback to automatic selection...")
             selected_recipes = select_automatic_recipes(
-                pareto_df=pareto_df,
+                pareto_df=candidates,
                 iteration=iteration,
                 discard_values=config["discard_values"],
                 investigation_space=investigation_space,
