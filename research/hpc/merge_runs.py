@@ -24,6 +24,9 @@ def get_selector(tags: dict, params: dict) -> str:
         if size and size != "27B":
             label += f"_{size}"
         return label
+    if tags.get("Algorithm") == "bo":
+        acquisition = ast.literal_eval(params.get("bo_config", "{}"))
+        return f"bo_{acquisition.get('acquisition_function', 'unknown')}"
     return params.get("sampling_mode", "unknown")
 
 
