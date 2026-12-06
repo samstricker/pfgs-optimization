@@ -9,6 +9,7 @@ import pytest
 from paretodo.selection.llm_selector import (
     Bounds,
     LLMFilterPickResponse,
+    LLMReviewResponse,
     LLMSelector,
 )
 
@@ -288,3 +289,59 @@ def test_two_agents_picker_sees_only_kept_recipes(selector, pareto_front):
     assert front_ids == [1, 2]
     assert selected is None
     assert stats["n_invalid"] == 1
+
+
+def review_answer(recipe_id: int, accept: bool, feedback: str = "") -> str:
+    """Format a picker answer that also reviews the filter."""
+    return json.dumps(
+        {
+            "reasoning": "x",
+            "recipe_id": recipe_id,
+            "candidate_points": RECIPE_POINTS[recipe_id],
+            "accept_filter": accept,
+            "feedback": feedback,
+        }
+    )
+
+
+@pytest.mark.parametrize("accept, feedback", [(True, ""), (False, "Keep more.")])
+def test_select_recipes_review_records_decision(
+    selector, pareto_front, accept, feedback
+):
+    """The winner's accept/reject decision and feedback are recorded."""
+    selected, stats = selector.select_recipes(
+        pareto_front,
+        "Review and pick.",
+        COLUMN_LABELS,
+        make_ask([review_answer(1, accept, feedback)]),
+        n_votes=1,
+        max_calls=1,
+        threshold=0,
+        response_model=LLMReviewResponse,
+    )
+
+    assert selected["RecipeID"].to_list() == [1]
+    assert stats["accept_filter"] is accept
+    assert stats["feedback"] == feedback
+    assert stats["response"][0]["accept_filter"] is accept
+
+
+def test_select_recipes_review_missing_decision(selector, pareto_front):
+    """A review answer without accept_filter is invalid."""
+    answer = json.dumps(
+        {"reasoning": "x", "recipe_id": 1, "candidate_points": RECIPE_POINTS[1]}
+    )
+
+    selected, stats = selector.select_recipes(
+        pareto_front,
+        "Review and pick.",
+        COLUMN_LABELS,
+        make_ask([answer]),
+        n_votes=1,
+        max_calls=1,
+        threshold=0,
+        response_model=LLMReviewResponse,
+    )
+
+    assert selected is None
+    assert stats["accept_filter"] is None

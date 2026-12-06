@@ -25,7 +25,6 @@ seed = 11
 [parameters.discard_values]
 
 [parameters.llm]
-# A filter agent sets discard thresholds, then a picker agent picks
 mode = "filter_then_pick"
 provider = "server"
 p_invalid = 0.0

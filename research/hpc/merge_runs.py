@@ -19,8 +19,12 @@ def get_selector(tags: dict, params: dict) -> str:
         version = re.search(r"_(v\d+)", Path(params.get("prompt", "")).stem)
         if version is not None and version.group(1) != "v1":
             label = f"llm_{version.group(1)}"
+        llm = get_llm_config(params)
         label += {"filter_pick": "_filter1", "filter_then_pick": "_filter2"}.get(
-            get_llm_config(params).get("mode", "pick"), ""
+            llm.get("mode", "pick"), ""
+        )
+        label += {"reasoning": "_talk", "feedback": "_feedback"}.get(
+            llm.get("communication", "none"), ""
         )
         if get_thinking(params):
             label += "_think"

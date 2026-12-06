@@ -40,6 +40,14 @@ class LLMFilterPickResponse(LLMFilterResponse):
     candidate_points: Dict[str, float]
 
 
+class LLMReviewResponse(LLMResponse):
+    """Answer of a picker agent that also reviews the filter agent's thresholds.
+    Adds whether it accepts the filtered front and, if not, what to change."""
+
+    accept_filter: bool
+    feedback: str
+
+
 class LLMSelector:
     """Selector for Recipes based on the choice of an LLM."""
 
@@ -62,7 +70,9 @@ class LLMSelector:
         recipe is returned. Otherwise, None is returned.
 
         With ``response_model=LLMFilterPickResponse`` the LLM also sets discard
-        thresholds, and its pick must lie inside its own thresholds.
+        thresholds, and its pick must lie inside its own thresholds. With
+        ``response_model=LLMReviewResponse`` the LLM also says whether it accepts
+        the filtered front, recorded as "accept_filter" and "feedback".
 
         Parameters:
             pareto_front (pl.DataFrame): DataFrame containing the Pareto front recipes
@@ -78,7 +88,7 @@ class LLMSelector:
             experiments (Optional[pl.DataFrame]): Experiments performed so far, passed
                 to the LLM as context. Not added to the prompt if None.
             response_model (Type[BaseModel]): Format of the answer,
-                ``LLMResponse`` or ``LLMFilterPickResponse``.
+                ``LLMResponse``, ``LLMFilterPickResponse`` or ``LLMReviewResponse``.
 
         Returns:
             recipe_id_row (Optional[pl.DataFrame]): DataFrame containing the selected
@@ -86,6 +96,7 @@ class LLMSelector:
             stats (Dict[str, Any]): Dictionary containing the call statistics.
         """
         sets_thresholds = "discard_values" in response_model.model_fields
+        reviews = "accept_filter" in response_model.model_fields
         stats: Dict[str, Any] = {
             "n_calls": 0,
             "n_invalid": 0,
@@ -106,6 +117,8 @@ class LLMSelector:
                 n_kept=None,
                 filter_valid=False,
             )
+        if reviews:
+            stats.update(accept_filter=None, feedback=None)
         prompt = self.build_prompt(
             prompt_instructions, pareto_front, column_labels, experiments=experiments
         )
@@ -132,14 +145,18 @@ class LLMSelector:
                     if response is None
                     else response.model_dump()["discard_values"]
                 )
+            if reviews:
+                entry["accept_filter"] = (
+                    None if response is None else response.accept_filter
+                )
+                entry["feedback"] = None if response is None else response.feedback
             stats["response"].append(entry)
 
             if response is None or not valid:
                 stats["n_invalid"] += 1
             else:
                 stats["votes"].append(response.recipe_id)
-                if sets_thresholds:
-                    responses_by_id.setdefault(response.recipe_id, response)
+                responses_by_id.setdefault(response.recipe_id, response)
 
         log.info(
             "LLM calls: %d, valid votes: %d, invalid answers: %d",
@@ -162,8 +179,11 @@ class LLMSelector:
 
         log.info("LLM selected recipe %d.", winner)
         stats["outcome"] = "selected"
+        winner_response = responses_by_id[winner]
+        if reviews:
+            stats["accept_filter"] = winner_response.accept_filter
+            stats["feedback"] = winner_response.feedback
         if sets_thresholds:
-            winner_response = responses_by_id[winner]
             stats["discard_values"] = winner_response.model_dump()["discard_values"]
             stats["n_kept"] = self.apply_thresholds(
                 pareto_front, winner_response.discard_values

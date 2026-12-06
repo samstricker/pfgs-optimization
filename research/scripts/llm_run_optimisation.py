@@ -77,9 +77,15 @@ def main():
     prompt_template = Path(files["prompt"]).read_text(encoding="utf-8")
     ml_logger.log_artifact(files["prompt"], "general")
     filter_template = None
+    notes = {}
     if mode == "filter_then_pick":
         filter_template = Path(files["filter_prompt"]).read_text(encoding="utf-8")
         ml_logger.log_artifact(files["filter_prompt"], "general")
+        ml_logger.add_tag("Communication", config["llm"].get("communication", "none"))
+        for key in ("note", "review", "revise"):
+            if f"{key}_prompt" in files:
+                notes[key] = Path(files[f"{key}_prompt"]).read_text(encoding="utf-8")
+                ml_logger.log_artifact(files[f"{key}_prompt"], "general")
 
     for iteration in range(1, config["n_iterations"] + 1):
         optimization_problem = OptimizationProblem.from_json(
@@ -228,6 +234,7 @@ def main():
                 optimization_problem=optimization_problem,
             ),
             filter_instructions=filter_instructions,
+            notes=notes,
         )
 
         if stats is not None:
@@ -236,8 +243,14 @@ def main():
                 name="n_invalid", value=stats["n_invalid"], step=iteration
             )
             if "filter_valid" in stats:
-                for key in ("n_front", "n_kept", "filter_valid"):
-                    if stats[key] is not None:
+                for key in (
+                    "n_front",
+                    "n_kept",
+                    "filter_valid",
+                    "accepted_filter",
+                    "revise_valid",
+                ):
+                    if stats.get(key) is not None:
                         ml_logger.log_metric(
                             name=key, value=int(stats[key]), step=iteration
                         )

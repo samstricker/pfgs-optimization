@@ -23,8 +23,9 @@ def make_random_ask(
         seed (Optional[int]): Seed for the random number generator.
         p_invalid (float): Chance of answering with an ID that is not on the
             Pareto front, to mimic a hallucinating LLM.
-        answer_format (str): "pick" (recipe only), "filter" (thresholds only) or
-            "filter_pick" (thresholds and a recipe inside them). The random
+        answer_format (str): "pick" (recipe only), "filter" (thresholds only),
+            "filter_pick" (thresholds and a recipe inside them) or "review"
+            (recipe plus a random accept or reject of the filter). The random
             threshold keeps the recipes with a predicted mean at least that of a
             random recipe.
 
@@ -58,6 +59,9 @@ def make_random_ask(
             recipe_id = pareto_front["RecipeID"].max() + 1
         answer["recipe_id"] = recipe_id
         answer["candidate_points"] = {col: recipe[col] for col in column_labels}
+        if answer_format == "review":
+            answer["accept_filter"] = rng.random() < 0.5
+            answer["feedback"] = "" if answer["accept_filter"] else "Random feedback."
         return json.dumps(answer)
 
     return ask
