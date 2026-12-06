@@ -5,7 +5,7 @@ import re
 from argparse import ArgumentParser
 from pathlib import Path
 
-from mlflow.entities import Metric, Param, RunTag
+from mlflow.entities import Metric, Param, RunTag, ViewType
 from mlflow.tracking import MlflowClient
 
 
@@ -60,6 +60,19 @@ def get_prompt(tags: dict, params: dict):
     if tags.get("Provider") in (None, "random") or "prompt" not in params:
         return None
     return Path(params["prompt"]).stem
+
+
+def last_llm_iteration(source: MlflowClient, run):
+    """Return how many iterations an LLM run finished, or None for other runs.
+
+    An LLM run logs "used_fallback" at the end of every iteration. A run whose
+    script crashed (e.g. the LLM server died) stops early, but MLflow still marks
+    it FINISHED, so the run status cannot be used to spot it.
+    """
+    if run.data.tags.get("Provider") in (None, "random"):
+        return None
+    history = source.get_metric_history(run.info.run_id, "used_fallback")
+    return max((m.step for m in history), default=0)
 
 
 def chunks(items: list, size: int):
@@ -126,7 +139,10 @@ def main():
     )
     already_copied = {
         run.data.tags.get("source_run_id")
-        for run in target.search_runs([exp_id], max_results=50000)
+        # Deleted runs count too, so a removed run is not copied back in
+        for run in target.search_runs(
+            [exp_id], run_view_type=ViewType.ALL, max_results=50000
+        )
     }
 
     for db in sorted(Path(args.folder).rglob("mlflow.db")):
@@ -135,6 +151,14 @@ def main():
             for run in source.search_runs([source_exp.experiment_id]):
                 if run.info.run_id in already_copied:
                     print(f"skip (already copied): {db.parent.name}")
+                    continue
+                done = last_llm_iteration(source, run)
+                planned = int(run.data.params.get("n_iterations", 0))
+                if done is not None and done < planned:
+                    print(
+                        f"skip (unfinished, {done} of {planned} iterations): "
+                        f"{db.parent.parent.name}/{db.parent.name}"
+                    )
                     continue
                 selector = copy_run(source, target, run, db.parent, exp_id)
                 print(f"copied: {db.parent.name} -> Selector={selector}")
