@@ -4,7 +4,7 @@ Overrides the seed and other settings, and makes all file paths absolute, so the
 run can be started from its own folder (each run then gets its own mlflow.db).
 
 Example:
-    python research/hpc/make_config.py research/config/config_llm_bio_hpc.toml \
+    python research/hpc/make_config.py research/config/llm_study/pick/v1.toml \
         runs/seed_5/config.toml --seed 5 --n-iterations 2
 """
 

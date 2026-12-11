@@ -26,7 +26,7 @@ PIDS=()
 for SEED in $SEEDS; do
     # Random selector: the LLM script with the random provider
     RUN="$OUT/random_seed_$SEED"
-    "$PY" research/hpc/make_config.py research/config/config_llm_bio_hpc.toml \
+    "$PY" research/hpc/make_config.py research/config/llm_study/pick/v1.toml \
         "$RUN/config.toml" --seed "$SEED" --n-iterations "$N_ITER" --provider random
     (cd "$RUN" && "$PY" "$REPO/research/scripts/llm_run_optimisation.py" \
         --config config.toml > run.log 2>&1) &
@@ -34,7 +34,7 @@ for SEED in $SEEDS; do
 
     # Pareto expert: Sam's script
     RUN="$OUT/expert_seed_$SEED"
-    "$PY" research/hpc/make_config.py research/config/config_expert_bio.toml \
+    "$PY" research/hpc/make_config.py research/config/llm_study/baselines/expert.toml \
         "$RUN/config.toml" --seed "$SEED" --n-iterations "$N_ITER"
     (cd "$RUN" && "$PY" "$REPO/research/scripts/run_optimization.py" \
         --config config.toml > run.log 2>&1) &
