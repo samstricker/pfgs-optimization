@@ -9,9 +9,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 import polars as pl
 from pydantic import BaseModel, ValidationError
 
-FRONT_DISPLAY_STEPS = {"μ(": 10, "σ(": 1}
-FRONT_DISPLAY = "mu10_sd1"
-
 
 class LLMResponse(BaseModel):
     """Structured answer expected from the LLM."""
@@ -229,8 +226,7 @@ class LLMSelector:
             experiments (Optional[pl.DataFrame]): Experiments performed so far. If
                 given, they are added before the Pareto front with their float
                 columns rounded.
-            decimals (int): Number of decimals objective values without a step in
-                ``FRONT_DISPLAY_STEPS`` and the experiments are rounded to.
+            decimals (int): Number of decimals the objective values are rounded to.
 
         Returns:
             prompt (str): Built prompt to be passed into the LLM.
@@ -238,9 +234,7 @@ class LLMSelector:
         objective_cols = self.objective_columns(pareto_front)
         prompt_front = pareto_front.select(
             ["RecipeID", *column_labels, *objective_cols]
-        ).with_columns(
-            [self.round_objective(pl.col(col), col, decimals) for col in objective_cols]
-        )
+        ).with_columns(pl.col(objective_cols).round(decimals))
         if experiments is None:
             return prompt_instructions + "\n\n" + self.pareto_to_json(prompt_front)
 
@@ -421,23 +415,6 @@ class LLMSelector:
 
         log.info("No valid filter thresholds. Using the full Pareto front.")
         return pareto_front, stats
-
-    def round_objective(self, expr: pl.Expr, column: str, decimals: int) -> pl.Expr:
-        """Round an objective column to its step in ``FRONT_DISPLAY_STEPS``
-        (μ to the nearest 10, σ to the nearest 1), or to ``decimals`` if it has none.
-
-        Parameters:
-            expr (pl.Expr): Expression of the objective column.
-            column (str): Name of the objective column.
-            decimals (int): Number of decimals used when the column has no step.
-
-        Returns:
-            rounded (pl.Expr): The rounded column, as integers if a step is used.
-        """
-        for marker, step in FRONT_DISPLAY_STEPS.items():
-            if marker in column:
-                return ((expr / step).round(0) * step).cast(pl.Int64)
-        return expr.round(decimals)
 
     def objective_columns(self, pareto_front: pl.DataFrame) -> List[str]:
         """Return the objective columns of the Pareto front (those starting with "obj")."""

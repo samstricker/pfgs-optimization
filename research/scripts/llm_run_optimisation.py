@@ -23,7 +23,6 @@ from helpers.sampling.selection_llm import (
 from helpers.data.metrics import calculate_rrmse
 from helpers.data.testset import load_testset
 
-from paretodo.selection.llm_selector import FRONT_DISPLAY
 from paretodo import (
     MlFlowLogger,
     InvestigationSpace,
@@ -59,7 +58,6 @@ def main():
     if config["llm"]["provider"] != "random":
         ml_logger.add_tag("Model", config["llm"]["model"])
         ml_logger.add_tag("Prompt", Path(files["prompt"]).stem)
-        ml_logger.add_parameter("front_display", FRONT_DISPLAY)
 
     log.info("Generating initial samples using Latin Hypercube Sampling...")
     initial_samples = lhs_sampling(
