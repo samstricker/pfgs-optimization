@@ -87,10 +87,11 @@ def test_build_prompt_puts_front_after_instructions(selector, pareto_front):
 
 
 def test_build_prompt_keeps_only_needed_columns(selector, pareto_front):
-    """Only RecipeID, inputs and objectives are sent, with rounded objectives."""
+    """Only RecipeID, inputs and objectives are sent. Objectives without a display
+    step are rounded to 2 decimals."""
     front = pareto_front.with_columns(
         pl.lit(9.0).alias("side_product"),
-        pl.Series("obj:max(μ(yield))", [1.23456, 2.0, 3.0]),
+        pl.Series("obj:max(yield)", [1.23456, 2.0, 3.0]),
     )
 
     prompt = selector.build_prompt("Pick.", front, COLUMN_LABELS)
@@ -101,8 +102,9 @@ def test_build_prompt_keeps_only_needed_columns(selector, pareto_front):
         "temperature",
         "ph_value",
         "obj:max(μ(yield))",
+        "obj:max(yield)",
     ]
-    assert recipes[0]["obj:max(μ(yield))"] == 1.23
+    assert recipes[0]["obj:max(yield)"] == 1.23
 
 
 def test_parse_answer_valid(selector, pareto_front):
@@ -432,3 +434,21 @@ def test_select_recipes_sends_experiments_to_llm(selector, pareto_front):
         experiments=experiments,
     )
     assert "Performed experiments:" in prompts[0]
+
+
+def test_build_prompt_rounds_mean_to_10_and_std_to_1(selector):
+    """μ is shown to the nearest 10 and σ to the nearest 1."""
+    front = pl.DataFrame(
+        {
+            "RecipeID": [0],
+            "temperature": [34.091],
+            "ph_value": [7.8982],
+            "obj:max(μ(product_concentration))": [2462.37],
+            "obj:max(σ(product_concentration))": [57.42],
+        }
+    )
+    prompt = selector.build_prompt("Pick.", front, COLUMN_LABELS)
+    assert '"obj:max(μ(product_concentration))": 2460' in prompt
+    assert '"obj:max(σ(product_concentration))": 57' in prompt
+    assert "2462" not in prompt and "57.42" not in prompt
+    assert "34.091" in prompt

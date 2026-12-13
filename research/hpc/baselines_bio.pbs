@@ -5,6 +5,7 @@
 # Submit from the repo root on the login node:
 #   Test run:  qsub -l walltime=01:00:00 -v SEEDS=5,N_ITER=2 research/hpc/baselines_bio.pbs
 #   Full run:  qsub research/hpc/baselines_bio.pbs
+#   Rounded:   qsub -v RANDOM_CONFIG=research/config/llm_study/rounding/v3.toml,EXPERT_CONFIG=research/config/llm_study/rounding/expert.toml research/hpc/baselines_bio.pbs
 #
 # Results: ~/pfgs_runs/baselines_<jobid>/<method>_seed_<seed>/
 #PBS -N baselines_bio
@@ -16,6 +17,8 @@ REPO="$PWD"
 SEEDS="${SEEDS:-5 10 15 20 25}"
 SEEDS="${SEEDS//:/ }"
 N_ITER="${N_ITER:-30}"
+RANDOM_CONFIG="${RANDOM_CONFIG:-research/config/llm_study/pick/v1.toml}"
+EXPERT_CONFIG="${EXPERT_CONFIG:-research/config/llm_study/baselines/expert.toml}"
 OUT="$HOME/pfgs_runs/baselines_${PBS_JOBID%%.*}"
 mkdir -p "$OUT"
 echo "Seeds: $SEEDS | iterations: $N_ITER | results: $OUT"
@@ -24,17 +27,15 @@ PY="$REPO/.venv/bin/python"
 export OMP_NUM_THREADS=3
 PIDS=()
 for SEED in $SEEDS; do
-    # Random selector: the LLM script with the random provider
     RUN="$OUT/random_seed_$SEED"
-    "$PY" research/hpc/make_config.py research/config/llm_study/pick/v1.toml \
+    "$PY" research/hpc/make_config.py "$RANDOM_CONFIG" \
         "$RUN/config.toml" --seed "$SEED" --n-iterations "$N_ITER" --provider random
     (cd "$RUN" && "$PY" "$REPO/research/scripts/llm_run_optimisation.py" \
         --config config.toml > run.log 2>&1) &
     PIDS+=($!)
 
-    # Pareto expert: Sam's script
     RUN="$OUT/expert_seed_$SEED"
-    "$PY" research/hpc/make_config.py research/config/llm_study/baselines/expert.toml \
+    "$PY" research/hpc/make_config.py "$EXPERT_CONFIG" \
         "$RUN/config.toml" --seed "$SEED" --n-iterations "$N_ITER"
     (cd "$RUN" && "$PY" "$REPO/research/scripts/run_optimization.py" \
         --config config.toml > run.log 2>&1) &
