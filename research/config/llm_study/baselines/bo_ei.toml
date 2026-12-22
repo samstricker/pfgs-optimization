@@ -31,6 +31,6 @@ num_restarts = 10
 raw_samples = 301
 
 [files]
-investigation_space = "research/.local/bio_is/is_6d.json"
+investigation_space = "research/config/llm_study/investigation_space/is_6d.json"
 optimization_problem = "research/.local/bio_opt/bio_mean_std.json"
 testsets = []

@@ -42,7 +42,7 @@ timeout = 1800
 enable_thinking = true
 
 [files]
-investigation_space = "research/.local/bio_is/is_6d.json"
+investigation_space = "research/config/llm_study/investigation_space/is_6d.json"
 optimization_problem = "research/.local/bio_opt/bio_mean_std.json"
 testsets = []
 prompt = "research/prompts/bio_selector_v3.md"
