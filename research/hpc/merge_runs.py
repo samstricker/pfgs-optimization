@@ -10,6 +10,16 @@ from mlflow.tracking import MlflowClient
 
 
 def get_selector(tags: dict, params: dict) -> str:
+    """Return which selector picked the recipes in a run and the grid it ran on:
+    "_round" for the lab step sizes, "_grid" for the fine steps, none before grids."""
+    label = get_base_selector(tags, params)
+    space = Path(params.get("investigation_space", ""))
+    if space.parent.name == "investigation_space":
+        label += "_round" if space.stem.endswith("_round") else "_grid"
+    return label
+
+
+def get_base_selector(tags: dict, params: dict) -> str:
     """Return which selector picked the recipes in a run."""
     provider = tags.get("Provider")
     if provider == "random":
@@ -28,6 +38,8 @@ def get_selector(tags: dict, params: dict) -> str:
         )
         if get_thinking(params):
             label += "_think"
+        if params.get("mean_step"):
+            label += "_display"
         size = tags.get("Model", "").rsplit("-", 1)[-1]
         if size and size != "27B":
             label += f"_{size}"
@@ -139,7 +151,6 @@ def main():
     )
     already_copied = {
         run.data.tags.get("source_run_id")
-        # Deleted runs count too, so a removed run is not copied back in
         for run in target.search_runs(
             [exp_id], run_view_type=ViewType.ALL, max_results=50000
         )
