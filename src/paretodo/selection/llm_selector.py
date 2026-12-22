@@ -9,6 +9,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 import polars as pl
 from pydantic import BaseModel, ValidationError
 
+MEAN_STEP = 10
+STD_STEP = 1
+
 
 class LLMResponse(BaseModel):
     """Structured answer expected from the LLM."""
@@ -224,9 +227,11 @@ class LLMSelector:
             pareto_front (pl.DataFrame): DataFrame containing the Pareto front recipes.
             column_labels (List[str]): Column labels from Investigation Space.
             experiments (Optional[pl.DataFrame]): Experiments performed so far. If
-                given, they are added before the Pareto front with their float
-                columns rounded.
-            decimals (int): Number of decimals the objective values are rounded to.
+                given, they are added before the Pareto front with their inputs
+                rounded to ``decimals`` and their measured outputs to
+                ``MEAN_STEP``, matching the front.
+            decimals (int): Number of decimals the recipe inputs are rounded to.
+                Objectives and measured outputs use the steps above instead.
 
         Returns:
             prompt (str): Built prompt to be passed into the LLM.
@@ -234,12 +239,16 @@ class LLMSelector:
         objective_cols = self.objective_columns(pareto_front)
         prompt_front = pareto_front.select(
             ["RecipeID", *column_labels, *objective_cols]
-        ).with_columns(pl.col(objective_cols).round(decimals))
+        ).with_columns(
+            [self.round_objective(pl.col(col), col, decimals) for col in objective_cols]
+        )
         if experiments is None:
             return prompt_instructions + "\n\n" + self.pareto_to_json(prompt_front)
 
+        outputs = [col for col in experiments.columns if col not in column_labels]
         prompt_experiments = experiments.with_columns(
-            pl.col(pl.Float32, pl.Float64).round(decimals)
+            pl.col(pl.Float32, pl.Float64).exclude(outputs).round(decimals),
+            *[self.round_to_step(pl.col(col), MEAN_STEP) for col in outputs],
         )
         return (
             prompt_instructions
@@ -416,6 +425,36 @@ class LLMSelector:
         log.info("No valid filter thresholds. Using the full Pareto front.")
         return pareto_front, stats
 
+    def round_to_step(self, expr: pl.Expr, step: int) -> pl.Expr:
+        """Round a column to the nearest multiple of ``step``, as whole numbers.
+
+        Parameters:
+            expr (pl.Expr): Expression of the column to round.
+            step (int): Step to round to, ``MEAN_STEP`` or ``STD_STEP``.
+
+        Returns:
+            rounded (pl.Expr): The rounded column, written without decimals.
+        """
+        return ((expr / step).round(0) * step).cast(pl.Int64)
+
+    def round_objective(self, expr: pl.Expr, column: str, decimals: int) -> pl.Expr:
+        """Round an objective column for the prompt: μ to ``MEAN_STEP``, σ to
+        ``STD_STEP``, and any other objective to ``decimals``.
+
+        Parameters:
+            expr (pl.Expr): Expression of the objective column.
+            column (str): Name of the objective column.
+            decimals (int): Number of decimals used when the column is neither.
+
+        Returns:
+            rounded (pl.Expr): The rounded column, as whole numbers for μ and σ.
+        """
+        if "μ(" in column:
+            return self.round_to_step(expr, MEAN_STEP)
+        if "σ(" in column:
+            return self.round_to_step(expr, STD_STEP)
+        return expr.round(decimals)
+
     def objective_columns(self, pareto_front: pl.DataFrame) -> List[str]:
         """Return the objective columns of the Pareto front (those starting with "obj")."""
         return [col for col in pareto_front.columns if col.startswith("obj")]
@@ -449,7 +488,8 @@ class LLMSelector:
         self, pareto_front: pl.DataFrame, discard_values: Dict[str, Bounds]
     ) -> pl.DataFrame:
         """Keep only the recipes inside the thresholds, like ``discard_regions``
-        (a recipe is kept if value >= min and value <= max).
+        (a recipe is kept if value >= min and value <= max). The values are
+        compared as rounded in the prompt, since the thresholds are set on those.
 
         Parameters:
             pareto_front (pl.DataFrame): DataFrame containing the Pareto front recipes.
@@ -460,10 +500,11 @@ class LLMSelector:
         """
         kept = pareto_front
         for column, bounds in discard_values.items():
+            shown = self.round_objective(pl.col(column), column, decimals=2)
             if bounds.min is not None:
-                kept = kept.filter(pl.col(column) >= bounds.min)
+                kept = kept.filter(shown >= bounds.min)
             if bounds.max is not None:
-                kept = kept.filter(pl.col(column) <= bounds.max)
+                kept = kept.filter(shown <= bounds.max)
         return kept
 
     def pick_majority(self, votes: List[int], threshold: float) -> Optional[int]:

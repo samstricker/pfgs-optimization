@@ -6,7 +6,11 @@ from typing import Callable, Dict, List, Optional
 import polars as pl
 import pytest
 
-from paretodo.selection.llm_selector import LLMResponse, LLMSelector
+from paretodo.selection.llm_selector import (
+    LLMFilterPickResponse,
+    LLMResponse,
+    LLMSelector,
+)
 
 COLUMN_LABELS = ["temperature", "ph_value"]
 VALID_IDS = [0, 1, 2]
@@ -87,10 +91,11 @@ def test_build_prompt_puts_front_after_instructions(selector, pareto_front):
 
 
 def test_build_prompt_keeps_only_needed_columns(selector, pareto_front):
-    """Only RecipeID, inputs and objectives are sent, with rounded objectives."""
+    """Only RecipeID, inputs and objectives are sent. An objective that is neither
+    a mean nor a standard deviation is rounded to 2 decimals."""
     front = pareto_front.with_columns(
         pl.lit(9.0).alias("side_product"),
-        pl.Series("obj:max(μ(yield))", [1.23456, 2.0, 3.0]),
+        pl.Series("obj:max(yield)", [1.23456, 2.0, 3.0]),
     )
 
     prompt = selector.build_prompt("Pick.", front, COLUMN_LABELS)
@@ -101,8 +106,9 @@ def test_build_prompt_keeps_only_needed_columns(selector, pareto_front):
         "temperature",
         "ph_value",
         "obj:max(μ(yield))",
+        "obj:max(yield)",
     ]
-    assert recipes[0]["obj:max(μ(yield))"] == 1.23
+    assert recipes[0]["obj:max(yield)"] == 1.23
 
 
 def test_parse_answer_valid(selector, pareto_front):
@@ -400,16 +406,17 @@ def test_build_prompt_without_experiments_has_no_sections(selector, pareto_front
 
 
 def test_build_prompt_adds_rounded_experiments_before_front(selector, pareto_front):
-    """Experiments are added, rounded, before the Pareto front."""
+    """Experiments are added before the Pareto front, with their inputs rounded to
+    2 decimals and their measured outputs to the nearest 10, as on the front."""
     experiments = pl.DataFrame(
-        {"temperature": [30.123456], "ph_value": [7.0], "yield": [0.987654]}
+        {"temperature": [30.123456], "ph_value": [7.0], "yield": [2462.37]}
     )
     prompt = selector.build_prompt(
         "Pick one.", pareto_front, COLUMN_LABELS, experiments=experiments
     )
     assert prompt.index("Performed experiments:") < prompt.index("Pareto front:")
     assert "30.12" in prompt and "30.123456" not in prompt
-    assert "0.99" in prompt
+    assert '"yield": 2460' in prompt and "2462" not in prompt
 
 
 def test_select_recipes_sends_experiments_to_llm(selector, pareto_front):
@@ -432,3 +439,75 @@ def test_select_recipes_sends_experiments_to_llm(selector, pareto_front):
         experiments=experiments,
     )
     assert "Performed experiments:" in prompts[0]
+
+
+def test_build_prompt_rounds_mean_to_10_and_std_to_1(selector):
+    """μ is shown to the nearest 10 and σ to the nearest 1, both without decimals.
+    The recipe inputs keep the values they have on the front."""
+    front = pl.DataFrame(
+        {
+            "RecipeID": [0],
+            "temperature": [34.0],
+            "ph_value": [7.45],
+            "obj:max(μ(product_concentration))": [2462.37],
+            "obj:max(σ(product_concentration))": [57.42],
+        }
+    )
+    prompt = selector.build_prompt("Pick.", front, COLUMN_LABELS)
+
+    assert '"obj:max(μ(product_concentration))": 2460' in prompt
+    assert '"obj:max(σ(product_concentration))": 57' in prompt
+    assert "2462" not in prompt and "57.42" not in prompt
+    assert '"temperature": 34.0' in prompt and '"ph_value": 7.45' in prompt
+
+
+def test_build_prompt_leaves_the_front_unchanged(selector):
+    """Only the prompt text is rounded. The Pareto front itself keeps its values,
+    so the picked recipe is still matched against the real objectives."""
+    front = pl.DataFrame(
+        {
+            "RecipeID": [0],
+            "temperature": [34.0],
+            "ph_value": [7.45],
+            "obj:max(μ(product_concentration))": [2462.37],
+            "obj:max(σ(product_concentration))": [57.42],
+        }
+    )
+    selector.build_prompt("Pick.", front, COLUMN_LABELS)
+
+    assert front["obj:max(μ(product_concentration))"].to_list() == [2462.37]
+    assert front["obj:max(σ(product_concentration))"].to_list() == [57.42]
+
+
+def test_thresholds_use_the_values_shown_in_the_prompt(selector):
+    """A recipe shown as μ = 2460 is inside "μ >= 2460", even though its real μ is
+    2456.2, so picking it is valid. The kept recipe keeps its real values."""
+    mean = "obj:max(μ(product_concentration))"
+    front = pl.DataFrame(
+        {
+            "RecipeID": [0, 1],
+            "temperature": [34.0, 36.0],
+            "ph_value": [7.45, 7.0],
+            mean: [2456.2, 2100.0],
+            "obj:max(σ(product_concentration))": [57.4, 80.0],
+        }
+    )
+    llm_answer = json.dumps(
+        {
+            "reasoning": "Highest mean.",
+            "discard_values": {mean: {"min": 2460}},
+            "recipe_id": 0,
+            "candidate_points": {"temperature": 34.0, "ph_value": 7.45},
+        }
+    )
+
+    _, valid = selector.parse_answer(
+        llm_answer, [0, 1], front, COLUMN_LABELS, LLMFilterPickResponse
+    )
+    kept = selector.apply_thresholds(
+        front, LLMFilterPickResponse.model_validate_json(llm_answer).discard_values
+    )
+
+    assert valid
+    assert kept["RecipeID"].to_list() == [0]
+    assert kept[mean].to_list() == [2456.2]

@@ -62,8 +62,8 @@ def fixture_pareto_front():
             "RecipeID": VALID_IDS,
             "temperature": [30.0, 35.0, 40.0],
             "ph_value": [6.0, 6.5, 7.0],
-            MEAN: [1.0, 2.0, 3.0],
-            STD: [0.3, 0.2, 0.1],
+            MEAN: [1000.0, 2000.0, 3000.0],
+            STD: [30.0, 20.0, 10.0],
         }
     )
 
@@ -71,7 +71,7 @@ def fixture_pareto_front():
 def test_apply_thresholds_keeps_inside_values(selector, pareto_front):
     """Recipes with value >= min and <= max are kept, limits included."""
     kept = selector.apply_thresholds(
-        pareto_front, {MEAN: Bounds(min=2.0), STD: Bounds(max=0.2)}
+        pareto_front, {MEAN: Bounds(min=2000.0), STD: Bounds(max=20.0)}
     )
 
     assert kept["RecipeID"].to_list() == [1, 2]
@@ -87,9 +87,9 @@ def test_apply_thresholds_no_limits_keeps_all(selector, pareto_front):
 @pytest.mark.parametrize(
     "discard_values, valid",
     [
-        ({MEAN: Bounds(min=1.0, max=2.0)}, True),
+        ({MEAN: Bounds(min=1000.0, max=2000.0)}, True),
         ({}, True),
-        ({MEAN: Bounds(min=3.0, max=2.0)}, False),
+        ({MEAN: Bounds(min=3000.0, max=2000.0)}, False),
         ({"temperature": Bounds(min=30.0)}, False),
         ({"obj:max(μ(titre))": Bounds(min=1.0)}, False),
     ],
@@ -102,7 +102,7 @@ def test_check_thresholds(selector, discard_values, valid):
 def test_parse_answer_filter_pick_inside_thresholds(selector, pareto_front):
     """A pick that its own thresholds keep is valid."""
     response, valid = selector.parse_answer(
-        thresholds_answer({MEAN: {"min": 2.0, "max": None}}, recipe_id=2),
+        thresholds_answer({MEAN: {"min": 2000.0, "max": None}}, recipe_id=2),
         VALID_IDS,
         pareto_front,
         COLUMN_LABELS,
@@ -110,13 +110,13 @@ def test_parse_answer_filter_pick_inside_thresholds(selector, pareto_front):
     )
 
     assert valid
-    assert response.discard_values[MEAN].min == 2.0
+    assert response.discard_values[MEAN].min == 2000.0
 
 
 def test_parse_answer_filter_pick_outside_thresholds(selector, pareto_front):
     """A pick that its own thresholds discard is invalid."""
     _, valid = selector.parse_answer(
-        thresholds_answer({MEAN: {"min": 2.0, "max": None}}, recipe_id=0),
+        thresholds_answer({MEAN: {"min": 2000.0, "max": None}}, recipe_id=0),
         VALID_IDS,
         pareto_front,
         COLUMN_LABELS,
@@ -156,7 +156,7 @@ def test_parse_answer_filter_pick_missing_thresholds(selector, pareto_front):
 
 def test_select_recipes_filter_pick_stats(selector, pareto_front):
     """The winning answer's thresholds and the number kept are recorded."""
-    ask = make_ask([thresholds_answer({MEAN: {"min": 2.0, "max": None}}, 2)])
+    ask = make_ask([thresholds_answer({MEAN: {"min": 2000.0, "max": None}}, 2)])
 
     selected, stats = selector.select_recipes(
         pareto_front,
@@ -173,13 +173,13 @@ def test_select_recipes_filter_pick_stats(selector, pareto_front):
     assert stats["filter_valid"]
     assert stats["n_front"] == 3
     assert stats["n_kept"] == 2
-    assert stats["discard_values"] == {MEAN: {"min": 2.0, "max": None}}
+    assert stats["discard_values"] == {MEAN: {"min": 2000.0, "max": None}}
     assert stats["response"][0]["discard_values"] == stats["discard_values"]
 
 
 def test_select_recipes_filter_pick_inconsistent(selector, pareto_front):
     """An inconsistent answer gives no pick, so the run falls back."""
-    ask = make_ask([thresholds_answer({MEAN: {"min": 2.0, "max": None}}, 0)])
+    ask = make_ask([thresholds_answer({MEAN: {"min": 2000.0, "max": None}}, 0)])
 
     selected, stats = selector.select_recipes(
         pareto_front,
@@ -219,7 +219,7 @@ def test_select_recipes_plain_pick_has_no_filter_stats(selector, pareto_front):
 
 def test_filter_front_keeps_recipes(selector, pareto_front):
     """Valid thresholds return the kept recipes and the filter statistics."""
-    ask = make_ask([thresholds_answer({STD: {"min": None, "max": 0.2}})])
+    ask = make_ask([thresholds_answer({STD: {"min": None, "max": 20.0}})])
 
     kept, stats = selector.filter_front(pareto_front, "Filter.", COLUMN_LABELS, ask)
 
@@ -234,8 +234,8 @@ def test_filter_front_keeps_recipes(selector, pareto_front):
     [
         "garbage",
         "",
-        thresholds_answer({MEAN: {"min": 10.0, "max": None}}),
-        thresholds_answer({MEAN: {"min": 3.0, "max": 1.0}}),
+        thresholds_answer({MEAN: {"min": 10000.0, "max": None}}),
+        thresholds_answer({MEAN: {"min": 3000.0, "max": 1000.0}}),
         thresholds_answer({"ph_value": {"min": 6.5, "max": None}}),
     ],
 )
@@ -252,7 +252,7 @@ def test_filter_front_invalid_uses_full_front(selector, pareto_front, bad_answer
 
 def test_filter_front_retries_until_valid(selector, pareto_front):
     """An invalid answer is retried while calls are left."""
-    ask = make_ask(["garbage", thresholds_answer({MEAN: {"min": 3.0, "max": None}})])
+    ask = make_ask(["garbage", thresholds_answer({MEAN: {"min": 3000.0, "max": None}})])
 
     kept, stats = selector.filter_front(
         pareto_front, "Filter.", COLUMN_LABELS, ask, max_calls=2
@@ -269,7 +269,7 @@ def test_two_agents_picker_sees_only_kept_recipes(selector, pareto_front):
         pareto_front,
         "Filter.",
         COLUMN_LABELS,
-        make_ask([thresholds_answer({MEAN: {"min": 2.0, "max": None}})]),
+        make_ask([thresholds_answer({MEAN: {"min": 2000.0, "max": None}})]),
     )
     prompts: List[str] = []
 
