@@ -5,7 +5,13 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import polars as pl
 
-from paretodo import InvestigationSpace, LLMSelector, OptimizationProblem, ask_server
+from paretodo import (
+    FrontReducer,
+    InvestigationSpace,
+    LLMSelector,
+    OptimizationProblem,
+    ask_server,
+)
 from paretodo.selection.llm_selector import (
     LLMFilterPickResponse,
     LLMFilterResponse,
@@ -207,8 +213,9 @@ def select_llm_recipes(
     notes: Optional[Dict[str, str]] = None,
 ) -> Tuple[Optional[pl.DataFrame], Optional[Dict[str, Any]], pl.DataFrame]:
     """
-    Wrapper function for LLM selector. Checks if Pareto front is empty. Unpacks LLM
-    config and runs the mode set in llm_config["mode"] (default "pick").
+    Wrapper function for LLM selector. Checks if Pareto front is empty. Reduces the
+    front if llm_config["reduction"] asks for it. Unpacks LLM config and runs the
+    mode set in llm_config["mode"] (default "pick").
 
     Parameters:
         pareto_df (pl.DataFrame): Pareto DataFrame
@@ -229,7 +236,8 @@ def select_llm_recipes(
             recipe, or None if there is no consensus
         stats (Dict[str, Any]): Dictionary containing the call statistics.
         candidates (pl.DataFrame): Recipes a fallback should choose from: the
-            filtered front for "filter_then_pick", else the full front.
+            filtered front for "filter_then_pick", else the front the LLM was
+            shown, reduced if llm_config["reduction"] asked for it.
     """
     if pareto_df.height == 0:
         return pl.DataFrame(), None, pareto_df
@@ -237,6 +245,13 @@ def select_llm_recipes(
     mode = llm_config.get("mode", "pick")
     if mode not in MODES:
         raise ValueError(f"Unsupported LLM mode: {mode}")
+
+    pareto_df = reduce_pareto_front(
+        pareto_df=pareto_df,
+        column_labels=column_labels,
+        llm_config=llm_config,
+        seed=seed,
+    )
 
     if mode == "filter_then_pick":
         return select_two_agents(
@@ -261,6 +276,50 @@ def select_llm_recipes(
         answer_format=answer_format,
     )
     return selected_point, stats, pareto_df
+
+
+def reduce_pareto_front(
+    pareto_df: pl.DataFrame,
+    column_labels: List[str],
+    llm_config: Dict[str, Any],
+    seed: int,
+) -> pl.DataFrame:
+    """Reduce the Pareto front to the recipes the LLM is shown, if the config asks
+    for it under llm_config["reduction"], and return the full front if it does
+    not. The reduction runs before the mode is chosen, so the picker and the
+    filter agent are both shown the same reduced front.
+
+    Parameters:
+        pareto_df (pl.DataFrame): Pareto DataFrame.
+        column_labels (List[str]): Column labels from Investigation Space.
+        llm_config (Dict[str, Any]): LLM config dictionary. Its "reduction" entry
+            holds the "method", one of ``FrontReducer`` METHODS, and "n", how many
+            recipes to keep.
+        seed (int): Random seed, already offset by the iteration, so a method that
+            draws at random draws differently each iteration.
+
+    Returns:
+        pareto_df (pl.DataFrame): The recipes to show the LLM.
+
+    Raises:
+        ValueError: If "reduction" is given without a "method" or an "n".
+    """
+    reduction = llm_config.get("reduction")
+    if not reduction:
+        return pareto_df
+
+    method = reduction.get("method")
+    n = reduction.get("n")
+    if method is None or n is None:
+        raise ValueError('An LLM "reduction" config needs a "method" and an "n".')
+
+    return FrontReducer().reduce_front(
+        pareto_front=pareto_df,
+        column_labels=column_labels,
+        method=method,
+        n=n,
+        seed=seed,
+    )
 
 
 def run_picker(
