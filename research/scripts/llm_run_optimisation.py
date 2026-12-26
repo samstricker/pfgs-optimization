@@ -240,6 +240,12 @@ def main():
             notes=notes,
         )
 
+        if candidates.height < pareto_df.height:
+            ml_logger.log_dict(
+                dictionary={"shown_recipe_ids": candidates["RecipeID"].to_list()},
+                artifact_file=f"Iteration_{iteration:03d}/shown_front.json",
+            )
+
         if stats is not None:
             ml_logger.log_metric(name="n_calls", value=stats["n_calls"], step=iteration)
             ml_logger.log_metric(
