@@ -8,7 +8,7 @@ from .data_models import (
 )
 from .sampling import BaseProblem, ParetoFrontGenerator
 from .logging import MlFlowLogger
-from .selection import ParetoSelector, LLMSelector, ask_server
+from .selection import ParetoSelector, LLMSelector, ask_server, FrontReducer
 
 __all__ = [
     "BaseProblem",
@@ -21,4 +21,5 @@ __all__ = [
     "ParetoSelector",
     "LLMSelector",
     "ask_server",
+    "FrontReducer",
 ]
