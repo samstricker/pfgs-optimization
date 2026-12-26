@@ -11,9 +11,13 @@ N_ITER="${N_ITER:-30}"
 MODEL="${MODEL:-Qwen/Qwen3.5-27B}"
 TP="${TP:-2}"
 CONFIG="${CONFIG:-research/config/llm_study/pick/v1.toml}"
+REDUCTION_N="${REDUCTION_N:-}"
 OUT="$HOME/pfgs_runs/llm_${PBS_JOBID%%.*}"
 mkdir -p "$OUT"
+REDUCTION_ARGS=()
+[ -n "$REDUCTION_N" ] && REDUCTION_ARGS=(--reduction-n "$REDUCTION_N")
 echo "Seeds: $SEEDS | iterations: $N_ITER | model: $MODEL | results: $OUT"
+[ -n "$REDUCTION_N" ] && echo "Recipes shown to the LLM: $REDUCTION_N"
 
 export HF_HOME="$EPHEMERAL/hf" HF_HUB_OFFLINE=1
 EXTRA_ARGS=()
@@ -44,7 +48,7 @@ PIDS=()
 for SEED in $SEEDS; do
     RUN="$OUT/seed_$SEED"
     "$PY" research/hpc/make_config.py "$CONFIG" "$RUN/config.toml" \
-        --seed "$SEED" --n-iterations "$N_ITER" --model "$MODEL"
+        --seed "$SEED" --n-iterations "$N_ITER" --model "$MODEL" "${REDUCTION_ARGS[@]}"
     (cd "$RUN" && "$PY" "$REPO/research/scripts/llm_run_optimisation.py" \
         --config config.toml > run.log 2>&1) &
     PIDS+=($!)

@@ -30,6 +30,11 @@ def main():
     parser.add_argument("--n-iterations", type=int)
     parser.add_argument("--provider", help="LLM provider, e.g. server or random.")
     parser.add_argument("--model", help="LLM model name.")
+    parser.add_argument(
+        "--reduction-n",
+        type=int,
+        help="How many recipes of the Pareto front the LLM is shown.",
+    )
     args = parser.parse_args()
 
     config = toml.load(absolute(args.base))
@@ -41,6 +46,10 @@ def main():
         params["llm"]["provider"] = args.provider
     if args.model is not None:
         params["llm"]["model"] = args.model
+    if args.reduction_n is not None:
+        if "reduction" not in params["llm"]:
+            raise ValueError("--reduction-n needs a config with an llm.reduction.")
+        params["llm"]["reduction"]["n"] = args.reduction_n
 
     for key in ("reactor", "mammalian_recipe"):
         if key in params.get("dbiolab", {}):

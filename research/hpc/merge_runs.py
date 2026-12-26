@@ -8,6 +8,13 @@ from pathlib import Path
 from mlflow.entities import Metric, Param, RunTag, ViewType
 from mlflow.tracking import MlflowClient
 
+REDUCTIONS = {
+    "random": "rand",
+    "objective_spread": "obj",
+    "kmeans_medoid": "kmed",
+    "design_spread": "spread",
+}
+
 
 def get_selector(tags: dict, params: dict) -> str:
     """Return which selector picked the recipes in a run and the grid it ran on:
@@ -40,6 +47,7 @@ def get_base_selector(tags: dict, params: dict) -> str:
             label += "_think"
         if params.get("mean_step"):
             label += "_display"
+        label += get_reduction(llm)
         size = tags.get("Model", "").rsplit("-", 1)[-1]
         if size and size != "27B":
             label += f"_{size}"
@@ -48,6 +56,16 @@ def get_base_selector(tags: dict, params: dict) -> str:
         acquisition = ast.literal_eval(params.get("bo_config", "{}"))
         return f"bo_{acquisition.get('acquisition_function', 'unknown')}"
     return params.get("sampling_mode", "unknown")
+
+
+def get_reduction(llm: dict) -> str:
+    """Return how the front shown to the LLM was reduced, as a short method name
+    and the number of recipes kept, or "" for a run that showed the whole front."""
+    reduction = llm.get("reduction")
+    if not reduction:
+        return ""
+    method = reduction["method"]
+    return f"_{REDUCTIONS.get(method, method)}{reduction['n']}"
 
 
 def get_llm_config(params: dict) -> dict:
