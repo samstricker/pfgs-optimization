@@ -9,9 +9,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 import polars as pl
 from pydantic import BaseModel, ValidationError
 
-MEAN_STEP = 10
-STD_STEP = 1
-
 
 class LLMResponse(BaseModel):
     """Structured answer expected from the LLM."""
@@ -52,7 +49,24 @@ class LLMReviewResponse(LLMResponse):
 
 
 class LLMSelector:
-    """Selector for Recipes based on the choice of an LLM."""
+    """Selector for Recipes based on the choice of an LLM.
+
+    Parameters:
+        mean_step (Optional[int]): Step the μ columns are rounded to for the
+            prompt, set per problem in the run config. None leaves them at the
+            prompt's decimals.
+        std_step (Optional[int]): Step the σ columns are rounded to for the
+            prompt, set per problem in the run config. None leaves them at the
+            prompt's decimals.
+    """
+
+    def __init__(
+        self,
+        mean_step: Optional[int] = None,
+        std_step: Optional[int] = None,
+    ):
+        self.mean_step = mean_step
+        self.std_step = std_step
 
     def select_recipes(
         self,
@@ -229,7 +243,7 @@ class LLMSelector:
             experiments (Optional[pl.DataFrame]): Experiments performed so far. If
                 given, they are added before the Pareto front with their inputs
                 rounded to ``decimals`` and their measured outputs to
-                ``MEAN_STEP``, matching the front.
+                ``mean_step`` when it is set, matching the front.
             decimals (int): Number of decimals the recipe inputs are rounded to.
                 Objectives and measured outputs use the steps above instead.
 
@@ -245,11 +259,16 @@ class LLMSelector:
         if experiments is None:
             return prompt_instructions + "\n\n" + self.pareto_to_json(prompt_front)
 
-        outputs = [col for col in experiments.columns if col not in column_labels]
-        prompt_experiments = experiments.with_columns(
-            pl.col(pl.Float32, pl.Float64).exclude(outputs).round(decimals),
-            *[self.round_to_step(pl.col(col), MEAN_STEP) for col in outputs],
-        )
+        if self.mean_step:
+            outputs = [col for col in experiments.columns if col not in column_labels]
+            prompt_experiments = experiments.with_columns(
+                pl.col(pl.Float32, pl.Float64).exclude(outputs).round(decimals),
+                *[self.round_to_step(pl.col(col), self.mean_step) for col in outputs],
+            )
+        else:
+            prompt_experiments = experiments.with_columns(
+                pl.col(pl.Float32, pl.Float64).round(decimals)
+            )
         return (
             prompt_instructions
             + "\n\nPerformed experiments:\n"
@@ -430,7 +449,7 @@ class LLMSelector:
 
         Parameters:
             expr (pl.Expr): Expression of the column to round.
-            step (int): Step to round to, ``MEAN_STEP`` or ``STD_STEP``.
+            step (int): Step to round to, ``mean_step`` or ``std_step``.
 
         Returns:
             rounded (pl.Expr): The rounded column, written without decimals.
@@ -438,8 +457,9 @@ class LLMSelector:
         return ((expr / step).round(0) * step).cast(pl.Int64)
 
     def round_objective(self, expr: pl.Expr, column: str, decimals: int) -> pl.Expr:
-        """Round an objective column for the prompt: μ to ``MEAN_STEP``, σ to
-        ``STD_STEP``, and any other objective to ``decimals``.
+        """Round an objective column for the prompt: μ to ``mean_step``, σ to
+        ``std_step``, and any other objective to ``decimals``. A step set to
+        None leaves that column at ``decimals`` too.
 
         Parameters:
             expr (pl.Expr): Expression of the objective column.
@@ -447,12 +467,13 @@ class LLMSelector:
             decimals (int): Number of decimals used when the column is neither.
 
         Returns:
-            rounded (pl.Expr): The rounded column, as whole numbers for μ and σ.
+            rounded (pl.Expr): The rounded column, as whole numbers for μ and σ
+                while their steps are set.
         """
-        if "μ(" in column:
-            return self.round_to_step(expr, MEAN_STEP)
-        if "σ(" in column:
-            return self.round_to_step(expr, STD_STEP)
+        if "μ(" in column and self.mean_step:
+            return self.round_to_step(expr, self.mean_step)
+        if "σ(" in column and self.std_step:
+            return self.round_to_step(expr, self.std_step)
         return expr.round(decimals)
 
     def objective_columns(self, pareto_front: pl.DataFrame) -> List[str]:

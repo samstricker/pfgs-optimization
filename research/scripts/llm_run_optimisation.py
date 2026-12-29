@@ -28,7 +28,6 @@ from paretodo import (
     InvestigationSpace,
     OptimizationProblem,
 )
-from paretodo.selection.llm_selector import MEAN_STEP, STD_STEP
 
 
 def main():
@@ -59,8 +58,9 @@ def main():
     if config["llm"]["provider"] != "random":
         ml_logger.add_tag("Model", config["llm"]["model"])
         ml_logger.add_tag("Prompt", Path(files["prompt"]).stem)
-        ml_logger.add_parameter("mean_step", str(MEAN_STEP))
-        ml_logger.add_parameter("std_step", str(STD_STEP))
+        if config["llm"].get("mean_step") or config["llm"].get("std_step"):
+            ml_logger.add_parameter("mean_step", str(config["llm"].get("mean_step", 0)))
+            ml_logger.add_parameter("std_step", str(config["llm"].get("std_step", 0)))
 
     log.info("Generating initial samples using Latin Hypercube Sampling...")
     initial_samples = lhs_sampling(

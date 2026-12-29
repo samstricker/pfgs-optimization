@@ -339,7 +339,9 @@ def run_picker(
         seed=seed,
         answer_format=answer_format,
     )
-    return LLMSelector().select_recipes(
+    return LLMSelector(
+        mean_step=llm_config.get("mean_step"), std_step=llm_config.get("std_step")
+    ).select_recipes(
         pareto_front=candidates,
         prompt_instructions=prompt_instructions,
         column_labels=column_labels,
@@ -368,7 +370,9 @@ def run_filter(
         seed=seed,
         answer_format="filter",
     )
-    return LLMSelector().filter_front(
+    return LLMSelector(
+        mean_step=llm_config.get("mean_step"), std_step=llm_config.get("std_step")
+    ).filter_front(
         pareto_front=pareto_df,
         prompt_instructions=filter_instructions,
         column_labels=column_labels,

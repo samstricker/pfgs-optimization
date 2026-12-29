@@ -55,6 +55,12 @@ def fixture_selector():
     return LLMSelector()
 
 
+@pytest.fixture(name="rounding_selector")
+def fixture_rounding_selector():
+    """Create an LLMSelector that rounds μ to the nearest 10 and σ to the nearest 1."""
+    return LLMSelector(mean_step=10, std_step=1)
+
+
 @pytest.fixture(name="pareto_front")
 def fixture_pareto_front():
     """Create a small Pareto front with three recipes."""
@@ -405,13 +411,15 @@ def test_build_prompt_without_experiments_has_no_sections(selector, pareto_front
     assert "Pareto front:" not in prompt
 
 
-def test_build_prompt_adds_rounded_experiments_before_front(selector, pareto_front):
+def test_build_prompt_adds_rounded_experiments_before_front(
+    rounding_selector, pareto_front
+):
     """Experiments are added before the Pareto front, with their inputs rounded to
     2 decimals and their measured outputs to the nearest 10, as on the front."""
     experiments = pl.DataFrame(
         {"temperature": [30.123456], "ph_value": [7.0], "yield": [2462.37]}
     )
-    prompt = selector.build_prompt(
+    prompt = rounding_selector.build_prompt(
         "Pick one.", pareto_front, COLUMN_LABELS, experiments=experiments
     )
     assert prompt.index("Performed experiments:") < prompt.index("Pareto front:")
@@ -441,7 +449,7 @@ def test_select_recipes_sends_experiments_to_llm(selector, pareto_front):
     assert "Performed experiments:" in prompts[0]
 
 
-def test_build_prompt_rounds_mean_to_10_and_std_to_1(selector):
+def test_build_prompt_rounds_mean_to_10_and_std_to_1(rounding_selector):
     """μ is shown to the nearest 10 and σ to the nearest 1, both without decimals.
     The recipe inputs keep the values they have on the front."""
     front = pl.DataFrame(
@@ -453,7 +461,7 @@ def test_build_prompt_rounds_mean_to_10_and_std_to_1(selector):
             "obj:max(σ(product_concentration))": [57.42],
         }
     )
-    prompt = selector.build_prompt("Pick.", front, COLUMN_LABELS)
+    prompt = rounding_selector.build_prompt("Pick.", front, COLUMN_LABELS)
 
     assert '"obj:max(μ(product_concentration))": 2460' in prompt
     assert '"obj:max(σ(product_concentration))": 57' in prompt
@@ -461,7 +469,30 @@ def test_build_prompt_rounds_mean_to_10_and_std_to_1(selector):
     assert '"temperature": 34.0' in prompt and '"ph_value": 7.45' in prompt
 
 
-def test_build_prompt_leaves_the_front_unchanged(selector):
+def test_build_prompt_without_steps_keeps_decimals(selector):
+    """Without steps μ, σ and the measured outputs keep the prompt's 2 decimals."""
+    front = pl.DataFrame(
+        {
+            "RecipeID": [0],
+            "temperature": [34.0],
+            "ph_value": [7.45],
+            "obj:max(μ(product_concentration))": [2462.371],
+            "obj:max(σ(product_concentration))": [57.428],
+        }
+    )
+    experiments = pl.DataFrame(
+        {"temperature": [30.123456], "ph_value": [7.0], "yield": [2462.371]}
+    )
+    prompt = selector.build_prompt(
+        "Pick.", front, COLUMN_LABELS, experiments=experiments
+    )
+
+    assert '"obj:max(μ(product_concentration))": 2462.37' in prompt
+    assert '"obj:max(σ(product_concentration))": 57.43' in prompt
+    assert '"yield": 2462.37' in prompt and '"temperature": 30.12' in prompt
+
+
+def test_build_prompt_leaves_the_front_unchanged(rounding_selector):
     """Only the prompt text is rounded. The Pareto front itself keeps its values,
     so the picked recipe is still matched against the real objectives."""
     front = pl.DataFrame(
@@ -473,13 +504,13 @@ def test_build_prompt_leaves_the_front_unchanged(selector):
             "obj:max(σ(product_concentration))": [57.42],
         }
     )
-    selector.build_prompt("Pick.", front, COLUMN_LABELS)
+    rounding_selector.build_prompt("Pick.", front, COLUMN_LABELS)
 
     assert front["obj:max(μ(product_concentration))"].to_list() == [2462.37]
     assert front["obj:max(σ(product_concentration))"].to_list() == [57.42]
 
 
-def test_thresholds_use_the_values_shown_in_the_prompt(selector):
+def test_thresholds_use_the_values_shown_in_the_prompt(rounding_selector):
     """A recipe shown as μ = 2460 is inside "μ >= 2460", even though its real μ is
     2456.2, so picking it is valid. The kept recipe keeps its real values."""
     mean = "obj:max(μ(product_concentration))"
@@ -501,10 +532,10 @@ def test_thresholds_use_the_values_shown_in_the_prompt(selector):
         }
     )
 
-    _, valid = selector.parse_answer(
+    _, valid = rounding_selector.parse_answer(
         llm_answer, [0, 1], front, COLUMN_LABELS, LLMFilterPickResponse
     )
-    kept = selector.apply_thresholds(
+    kept = rounding_selector.apply_thresholds(
         front, LLMFilterPickResponse.model_validate_json(llm_answer).discard_values
     )
 
