@@ -5,7 +5,7 @@ import re
 from argparse import ArgumentParser
 from pathlib import Path
 
-from mlflow.entities import Metric, Param, RunTag, ViewType
+from mlflow.entities import Metric, Param, ViewType
 from mlflow.tracking import MlflowClient
 
 REDUCTIONS = {
@@ -17,12 +17,13 @@ REDUCTIONS = {
 
 
 def get_selector(tags: dict, params: dict) -> str:
-    """Return which selector picked the recipes in a run and the grid it ran on:
-    "_round" for the lab step sizes, "_grid" for the fine steps, none before grids."""
+    """Return which selector picked the recipes in a run and how its inputs were
+    discretised, from the name of the investigation space: "_grid" for the
+    undiscretised steps, "_round" and its step ladder for the discretised ones."""
     label = get_base_selector(tags, params)
     space = Path(params.get("investigation_space", ""))
     if space.parent.name == "investigation_space":
-        label += "_round" if space.stem.endswith("_round") else "_grid"
+        label += space.stem.removeprefix("is_6d") or "_grid"
     return label
 
 
