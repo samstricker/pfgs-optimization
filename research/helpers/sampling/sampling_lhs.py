@@ -22,7 +22,9 @@ def lhs_sampling(
     Returns
     -------
     Dataset
-        A Dataset containing the generated samples.
+        A Dataset containing the generated samples, snapped to the grid of the
+        investigation space so the initial experiments are as realisable as the
+        ones picked later on.
     """
     dim = len(investigation_space.variables)
     sample = lhs(dim, samples=n_samples, criterion="centermaximin", random_state=seed)
@@ -35,4 +37,5 @@ def lhs_sampling(
     for var in investigation_space.variables:
         dataset.add_normalization_params(var.name, var.min, var.max)
     dataset.denormalize()
+    dataset.x_data = investigation_space.round(dataset.x_data)
     return dataset

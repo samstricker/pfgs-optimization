@@ -1,6 +1,7 @@
 """Data models for the investigation space."""
 
 from dataclasses import dataclass
+from decimal import Decimal
 import json
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -9,6 +10,24 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .investigation_space_var import InvestigationSpaceVariable
+
+
+def step_decimals(discretization: float) -> int:
+    """Number of decimals a grid step is written with, used to strip the float
+    noise that ``step * discretization`` and the min-max scaling leave behind.
+
+    Parameters
+    ----------
+    discretization : float
+        The grid step of a variable, for example 0.05.
+
+    Returns
+    -------
+    int
+        Decimals of the step, for example 2 for 0.05 and 0 for 10.
+    """
+    exponent = Decimal(str(discretization)).normalize().as_tuple().exponent
+    return max(0, -int(exponent))
 
 
 @dataclass(frozen=True)
@@ -139,7 +158,9 @@ class InvestigationSpace:
         Returns
         -------
         NDArray[np.float64]
-            The rounded values.
+            The rounded values, clipped to the bounds of each variable and
+            cleaned of float noise (a step of 0.05 gives 7.45, not
+            7.450000000000001).
         """
         rounded_values = np.zeros_like(real_values, dtype=np.float64)
         for i, var in enumerate(self.variables):
@@ -147,9 +168,10 @@ class InvestigationSpace:
                 raise ValueError(
                     f"Variable '{var.name}' does not have a discretization defined."
                 )
-            rounded_values[:, i] = (
-                np.round(real_values[:, i] / var.discretization) * var.discretization
-            )
+            steps = np.round(real_values[:, i] / var.discretization)
+            rounded_values[:, i] = np.round(
+                steps * var.discretization, step_decimals(var.discretization)
+            ).clip(var.min, var.max)
         return rounded_values
 
     def as_dict(self):

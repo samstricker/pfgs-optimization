@@ -10,3 +10,4 @@ mlflow.db
 *report.log
 *.temp
 *.DS_Store
+/research/.ipynb_checkpoints/llm_results-checkpoint.ipynb
